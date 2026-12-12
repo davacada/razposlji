@@ -1,0 +1,510 @@
+'use strict';
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+const state = {
+  settings: null,
+  file: '', columns: [], rows: [], include: [],
+  cols: { email: '', phone: '', name: '' },
+  attachments: [],
+  pv: 0,
+  running: false,
+  results: [],
+  lastField: null,
+  sentOnce: false,
+  chips: { mail: null, phone: null },
+  smtpMsg: null, phoneMsg: null,
+  progress: null,
+};
+
+// ---------- language ----------
+function setLang(lang, save = true) {
+  I18N.lang = lang === 'en' ? 'en' : 'sl';
+  $$('.lang button').forEach((b) => b.classList.toggle('on', b.dataset.lang === I18N.lang));
+  I18N.apply();
+  rerenderAll();
+  if (save && state.settings) { state.settings.lang = I18N.lang; persist(); }
+}
+$$('.lang button').forEach((b) => b.addEventListener('click', () => setLang(b.dataset.lang)));
+
+function rerenderAll() {
+  if (state.settings) $('#secureNote').textContent = t(state.settings.encrypted
+    ? 'Passwords are stored encrypted with your system keychain.'
+    : 'Note: this system has no keychain available, so passwords are stored in plain text in the app settings file.');
+  renderChips();
+  renderResultMsg('#smtpResult', state.smtpMsg);
+  renderResultMsg('#phoneResult', state.phoneMsg);
+  renderFileName();
+  if (state.rows.length) { renderMapping(); renderContacts(); renderPlaceholders(); }
+  renderAttachments();
+  renderPreview();
+  renderSummary();
+  renderLog();
+  renderProgressText();
+}
+
+// ---------- navigation ----------
+function show(view) {
+  $$('nav button').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
+  $$('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + view));
+  if (view === 'message') renderPreview();
+  if (view === 'send') renderSummary();
+}
+$$('nav button').forEach((b) => b.addEventListener('click', () => show(b.dataset.view)));
+
+// ---------- settings ----------
+const S = {
+  smtpHost: ['smtp', 'host'], smtpPort: ['smtp', 'port'], smtpUser: ['smtp', 'user'], smtpPass: ['smtp', 'pass'],
+  smtpFromName: ['smtp', 'fromName'], smtpFromAddress: ['smtp', 'fromAddress'], smtpReplyTo: ['smtp', 'replyTo'],
+  smsAddress: ['sms', 'address'], smsUser: ['sms', 'user'], smsPass: ['sms', 'pass'],
+};
+function fillSettingsForm() {
+  const s = state.settings;
+  for (const [id, [a, b]] of Object.entries(S)) $('#' + id).value = s[a][b] ?? '';
+  $('#smtpSelfSigned').checked = !!s.smtp.allowSelfSigned;
+  $('#countryCode').value = s.countryCode;
+  $('#emailDelay').value = s.emailDelayMs / 1000;
+  $('#smsDelay').value = s.smsDelayMs / 1000;
+  $('#testEmail').value = s.testEmail || s.smtp.fromAddress || '';
+  $('#testPhone').value = s.testPhone || '';
+  const L = s.emailLook;
+  $('#lookDesign').checked = !!L.design; $('#lookImages').checked = !!L.inlineImages;
+  $('#lookFooter').value = L.footer || ''; $('#lookOptOut').value = L.optOut || ''; $('#lookButton').value = L.buttonWord || '';
+}
+function readSettingsForm() {
+  const s = state.settings;
+  for (const [id, [a, b]] of Object.entries(S)) s[a][b] = $('#' + id).value.trim();
+  s.smtp.port = Number(s.smtp.port) || 587;
+  s.smtp.allowSelfSigned = $('#smtpSelfSigned').checked;
+  s.countryCode = $('#countryCode').value.replace(/\D/g, '') || '386';
+  s.emailDelayMs = Math.max(0, Number($('#emailDelay').value) || 0) * 1000;
+  s.smsDelayMs = Math.max(0, Number($('#smsDelay').value) || 0) * 1000;
+  s.emailLook = {
+    design: $('#lookDesign').checked, inlineImages: $('#lookImages').checked,
+    footer: $('#lookFooter').value, optOut: $('#lookOptOut').value.trim(), buttonWord: $('#lookButton').value.trim(),
+  };
+  return s;
+}
+async function persist() {
+  readSettingsForm();
+  const s = state.settings;
+  s.lang = I18N.lang;
+  s.draft = {
+    subject: $('#subject').value, body: $('#body').value, smsText: $('#smsText').value,
+    channels: { email: $('#chEmail').checked, sms: $('#chSms').checked },
+  };
+  s.testEmail = $('#testEmail').value.trim();
+  s.testPhone = $('#testPhone').value.trim();
+  const { encrypted, ...toSave } = s;
+  await window.api.saveSettings(toSave);
+}
+$('#smtpPreset').addEventListener('change', (e) => {
+  if (!e.target.value) return;
+  const [h, p] = e.target.value.split('|');
+  $('#smtpHost').value = h; $('#smtpPort').value = p;
+});
+['#lookDesign', '#lookImages', '#lookFooter', '#lookOptOut', '#lookButton'].forEach((id) =>
+  $(id).addEventListener('input', () => { readSettingsForm(); renderPreview(); scheduleSave(); }));
+$('#btnSaveSettings').addEventListener('click', async () => {
+  await persist();
+  $('#saveResult').textContent = t('Saved'); $('#saveResult').className = 'ok';
+});
+
+// msg = { ok, key, vars } or { busy, key }
+function renderResultMsg(sel, msg) {
+  const el = $(sel);
+  if (!msg) { el.textContent = ''; return; }
+  el.textContent = t(msg.key, msg.vars);
+  el.className = msg.busy ? '' : msg.ok ? 'ok' : 'err';
+}
+function renderChips() {
+  const c = state.chips;
+  const one = (id, v, okKey, badKey, idleKey) => {
+    const el = $(id);
+    el.className = 'chip' + (v ? (v.ok ? ' ok' : ' bad') : '');
+    el.lastChild.textContent = t(v ? (v.ok ? okKey : badKey) : idleKey);
+    el.title = v && v.error ? v.error : '';
+  };
+  one('#chipMail', c.mail, 'Email: connected', 'Email: problem', 'Email: not tested');
+  one('#chipPhone', c.phone, 'Phone: connected', 'Phone: problem', 'Phone: not tested');
+}
+function phoneMsg(r) {
+  if (r.ok) return { ok: true, key: '✓ Phone is ready' };
+  if (r.code === 'auth') return { ok: false, key: 'Phone answered but the username/password is wrong.' };
+  if (r.code === 'http') return { ok: false, key: 'Phone answered with HTTP %{status}', vars: { status: r.status } };
+  return { ok: false, key: 'Could not reach the phone. Is it on the same Wi-Fi and is "Local server" switched on? (%{info})', vars: { info: r.info } };
+}
+$('#btnTestSmtp').addEventListener('click', async () => {
+  const smtp = readSettingsForm().smtp;
+  if (!smtp.host) { state.smtpMsg = { ok: false, key: 'Enter the server first.' }; return renderResultMsg('#smtpResult', state.smtpMsg); }
+  state.smtpMsg = { busy: true, key: 'Connecting…' }; renderResultMsg('#smtpResult', state.smtpMsg);
+  const r = await window.api.testSmtp(smtp);
+  state.smtpMsg = r.ok ? { ok: true, key: '✓ Connected and signed in' } : { ok: false, key: 'Email server says: %{err}', vars: { err: r.error } };
+  state.chips.mail = { ok: r.ok, error: r.error };
+  renderResultMsg('#smtpResult', state.smtpMsg); renderChips();
+  if (r.ok) persist();
+});
+$('#btnTestPhone').addEventListener('click', async () => {
+  const sms = readSettingsForm().sms;
+  if (!sms.address) { state.phoneMsg = { ok: false, key: 'Enter the phone address first.' }; return renderResultMsg('#phoneResult', state.phoneMsg); }
+  state.phoneMsg = { busy: true, key: 'Contacting phone…' }; renderResultMsg('#phoneResult', state.phoneMsg);
+  const r = await window.api.testPhone(sms);
+  state.phoneMsg = phoneMsg(r);
+  state.chips.phone = { ok: r.ok, error: r.ok ? '' : t(state.phoneMsg.key, state.phoneMsg.vars) };
+  renderResultMsg('#phoneResult', state.phoneMsg); renderChips();
+  if (r.ok) persist();
+});
+
+// ---------- contacts ----------
+$('#btnOpen').addEventListener('click', async () => {
+  const r = await window.api.openContacts();
+  if (!r) return;
+  if (r.error) return alert(t('Could not read that file:\n%{err}', { err: r.error }));
+  state.file = r.file; state.columns = r.columns; state.rows = r.rows;
+  state.include = r.rows.map(() => true);
+  state.sentOnce = false;
+  state.cols.email = r.guess.email; state.cols.phone = r.guess.phone;
+  state.cols.name = r.columns.find((c) => /^(ime|name|ime in priimek|full ?name|naziv)$/i.test(c)) || r.columns[0] || '';
+  state.pv = 0;
+  if (!$('#chEmail').checked && !$('#chSms').checked) {
+    $('#chEmail').checked = !!state.cols.email; $('#chSms').checked = !state.cols.email && !!state.cols.phone;
+  }
+  renderFileName(); renderMapping(); renderContacts(); renderPlaceholders(); syncChannels();
+});
+function renderFileName() {
+  $('#fileName').textContent = state.file
+    ? t('%{file} — %{n} rows', { file: state.file.split(/[\\/]/).pop(), n: state.rows.length })
+    : t('No file loaded');
+}
+
+function renderMapping() {
+  const opts = (sel) => `<option value="">${esc(t('— none —'))}</option>` + state.columns.map((c) => `<option ${c === sel ? 'selected' : ''}>${esc(c)}</option>`).join('');
+  $('#colEmail').innerHTML = opts(state.cols.email);
+  $('#colPhone').innerHTML = opts(state.cols.phone);
+  $('#colName').innerHTML = opts(state.cols.name);
+  $('#mapping').classList.remove('hidden');
+}
+['Email', 'Phone', 'Name'].forEach((k) => $('#col' + k).addEventListener('change', (e) => {
+  state.cols[k.toLowerCase()] = e.target.value; renderContacts();
+}));
+
+function cc() { return state.settings?.countryCode || '386'; }
+function emailOk(r) { return Valid.isEmail(r[state.cols.email]); }
+function phoneOk(r) { return Valid.normalizePhone(r[state.cols.phone], cc()).ok; }
+
+function renderContacts() {
+  const has = state.rows.length > 0;
+  $('#tableWrap').classList.toggle('hidden', !has);
+  $('#emptyContacts').classList.toggle('hidden', has);
+  if (!has) return;
+  const head = '<thead><tr><th><input type="checkbox" id="chkAll" ' + (state.include.every(Boolean) ? 'checked' : '') + '></th><th>#</th>' +
+    state.columns.map((c) => `<th>${esc(c)}</th>`).join('') + '</tr></thead>';
+  const body = state.rows.map((r, i) => {
+    const cells = state.columns.map((c) => {
+      let bad = false;
+      if (c === state.cols.email && r[c] && !Valid.isEmail(r[c])) bad = true;
+      if (c === state.cols.phone && r[c] && !Valid.normalizePhone(r[c], cc()).ok) bad = true;
+      return `<td class="${bad ? 'badcell' : ''}">${esc(r[c])}</td>`;
+    }).join('');
+    return `<tr class="${state.include[i] ? '' : 'off'}"><td><input type="checkbox" data-i="${i}" ${state.include[i] ? 'checked' : ''}></td><td>${i + 2}</td>${cells}</tr>`;
+  }).join('');
+  $('#contactTable').innerHTML = head + '<tbody>' + body + '</tbody>';
+  $('#chkAll').addEventListener('change', (e) => { state.include = state.include.map(() => e.target.checked); renderContacts(); });
+  $$('#contactTable tbody input').forEach((cb) => cb.addEventListener('change', (e) => {
+    state.include[+e.target.dataset.i] = e.target.checked; e.target.closest('tr').classList.toggle('off', !e.target.checked); renderStats();
+  }));
+  renderStats();
+}
+function selectedRows() { return state.rows.filter((_, i) => state.include[i]); }
+function renderStats() {
+  const sel = selectedRows();
+  const e = state.cols.email ? sel.filter(emailOk).length : 0;
+  const p = state.cols.phone ? sel.filter(phoneOk).length : 0;
+  const parts = [`<span class="stat">${esc(t('%{sel} of %{all} selected', { sel: sel.length, all: state.rows.length }))}</span>`];
+  if (state.cols.email) parts.push(`<span class="stat ${e ? 'good' : ''}">${esc(t('Valid emails: %{n}', { n: e }))}</span>`);
+  if (state.cols.email && sel.length - e) parts.push(`<span class="stat bad">${esc(t('Missing/invalid email: %{n}', { n: sel.length - e }))}</span>`);
+  if (state.cols.phone) parts.push(`<span class="stat ${p ? 'good' : ''}">${esc(t('Valid phone numbers: %{n}', { n: p }))}</span>`);
+  if (state.cols.phone && sel.length - p) parts.push(`<span class="stat bad">${esc(t('Missing/invalid phone: %{n}', { n: sel.length - p }))}</span>`);
+  $('#contactStats').innerHTML = parts.join('');
+  $('#navContacts').textContent = sel.length || '';
+}
+
+// ---------- message ----------
+function renderPlaceholders() {
+  $('#placeholders').innerHTML = state.columns.length
+    ? state.columns.map((c) => `<button class="ph" data-c="${esc(c)}">{${esc(c)}}</button>`).join('')
+    : `<span class="muted">${esc(t('Load contacts to see placeholders.'))}</span>`;
+  $$('.ph').forEach((b) => b.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+    insertAtCursor(state.lastField || $('#body'), '{' + b.dataset.c + '}');
+  }));
+}
+['#subject', '#body', '#smsText'].forEach((id) => {
+  $(id).addEventListener('focus', () => { state.lastField = $(id); });
+  $(id).addEventListener('input', () => { renderPreview(); scheduleSave(); });
+});
+function insertAtCursor(el, text) {
+  el.focus();
+  const s = el.selectionStart ?? el.value.length, e = el.selectionEnd ?? el.value.length;
+  el.value = el.value.slice(0, s) + text + el.value.slice(e);
+  el.selectionStart = el.selectionEnd = s + text.length;
+  renderPreview(); scheduleSave();
+}
+let saveTimer;
+function scheduleSave() { clearTimeout(saveTimer); saveTimer = setTimeout(persist, 800); }
+
+function syncChannels() {
+  $('#emailCard').classList.toggle('hidden', !$('#chEmail').checked);
+  $('#smsCard').classList.toggle('hidden', !$('#chSms').checked);
+  $('#pvMail').classList.toggle('hidden', !$('#chEmail').checked);
+  $('#pvSms').classList.toggle('hidden', !$('#chSms').checked);
+  renderPreview();
+}
+['#chEmail', '#chSms'].forEach((id) => $(id).addEventListener('change', () => { syncChannels(); scheduleSave(); }));
+
+$('#btnAttach').addEventListener('click', async () => {
+  const files = await window.api.pickAttachments();
+  for (const f of files) {
+    if (state.attachments.some((a) => a.path === f.path)) continue;
+    if (/\.(png|jpe?g|gif|webp)$/i.test(f.name)) f.dataUrl = await window.api.imageDataUrl(f.path);
+    state.attachments.push(f);
+  }
+  renderAttachments();
+});
+function fmtSize(b) { return b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.ceil(b / 1024) + ' KB'; }
+function renderAttachments() {
+  $('#attachList').innerHTML = state.attachments.map((a, i) => `<li>📎 ${esc(a.name)} <span class="muted">${fmtSize(a.size)}</span><button data-i="${i}" title="${esc(t('Remove'))}">✕</button></li>`).join('');
+  $$('#attachList button').forEach((b) => b.addEventListener('click', () => { state.attachments.splice(+b.dataset.i, 1); renderAttachments(); }));
+  renderPreview();
+}
+
+function highlight(filled) {
+  return esc(filled).replace(/\{([^{}]+)\}/g, '<mark class="missing">{$1}</mark>');
+}
+let frameHtml = '';
+function renderEmailFrame(subject, body, row) {
+  const L = state.settings ? state.settings.emailLook : { design: true };
+  const inline = L.design && L.inlineImages ? state.attachments.filter((a) => a.dataUrl) : [];
+  const others = state.attachments.filter((a) => !inline.includes(a));
+  const html = EmailTpl.render({
+    design: L.design, subject: subject || t('(no subject)'), text: body || t('Your email text will appear here.'),
+    headerSrc: 'email-header.png', images: inline.map((a) => ({ src: a.dataUrl, alt: a.name })),
+    footer: Tpl.fill(L.footer || '', row), optOut: L.optOut, buttonWord: L.buttonWord,
+  });
+  $('#pvAtt').textContent = others.length ? '📎 ' + others.map((a) => a.name).join(', ') : '';
+  if (html === frameHtml) return;
+  frameHtml = html;
+  const f = $('#pvFrame');
+  f.onload = () => {
+    try {
+      const d = f.contentDocument;
+      const fit = () => { f.style.height = Math.max(d.body.scrollHeight, d.documentElement.scrollHeight) + 'px'; };
+      new ResizeObserver(fit).observe(d.body);
+      d.querySelectorAll('img').forEach((im) => im.addEventListener('load', fit));
+      fit();
+    } catch (e) { console.error(e); }
+  };
+  f.srcdoc = html;
+}
+function renderPreview() {
+  const sel = selectedRows();
+  const row = sel[state.pv] || {};
+  $('#pvWho').textContent = sel.length ? `${state.pv + 1} / ${sel.length}` : '—';
+  const subject = Tpl.fill($('#subject').value, row);
+  const body = Tpl.fill($('#body').value, row);
+  const sms = Tpl.fill($('#smsText').value, row);
+  $('#pvTo').textContent = row[state.cols.email] || '—';
+  $('#pvSubject').innerHTML = highlight(subject) || `<span class="muted">${esc(t('(no subject)'))}</span>`;
+  renderEmailFrame(subject, body, row);
+  const p = Valid.normalizePhone(row[state.cols.phone], cc());
+  $('#pvSmsTo').textContent = t('To') + ' ' + (p.ok ? p.value : (row[state.cols.phone] || '—'));
+  $('#pvSmsText').innerHTML = highlight(sms);
+
+  const info = Tpl.smsInfo(sms);
+  const raw = Tpl.smsInfo($('#smsText').value);
+  $('#smsInfo').innerHTML = $('#smsText').value
+    ? esc(t('%{len} characters · %{seg} SMS per person · %{enc}', { len: info.length, seg: info.segments, enc: info.encoding })) +
+      (raw.encoding === 'Unicode' ? ` <span class="warnt">${esc(t(' — letters like č, š, ž switch the SMS to Unicode, which allows only 70 characters per SMS.'))}</span>` : '')
+    : esc(t('Up to 160 characters fit in one SMS (70 if the text contains č, š, ž or emoji).'));
+
+  const missing = Tpl.missingFields([$('#subject').value, $('#body').value, $('#smsText').value].join(' '), state.columns);
+  $('#pvMissing').classList.toggle('hidden', !missing.length || !state.columns.length);
+  $('#pvMissing').textContent = missing.length ? t('No column named %{list} in your contacts. These will be sent as written.', { list: missing.map((m) => '{' + m + '}').join(', ') }) : '';
+}
+$('#pvPrev').addEventListener('click', () => { state.pv = Math.max(0, state.pv - 1); renderPreview(); });
+$('#pvNext').addEventListener('click', () => { state.pv = Math.min(selectedRows().length - 1, state.pv + 1); renderPreview(); });
+
+// ---------- review & send ----------
+function plan() {
+  const sel = selectedRows();
+  const email = $('#chEmail').checked, sms = $('#chSms').checked;
+  const nEmail = email ? sel.filter(emailOk).length : 0;
+  const nSms = sms ? sel.filter(phoneOk).length : 0;
+  const smsSeg = sms ? Math.max(1, ...sel.filter(phoneOk).map((r) => Tpl.smsInfo(Tpl.fill($('#smsText').value, r)).segments)) : 0;
+  const problems = [], warnings = [];
+  if (!sel.length) problems.push(t('No contacts selected. Open a contact list on the Contacts page.'));
+  if (!email && !sms) problems.push(t('Choose Email, SMS or both on the Message page.'));
+  if (email) {
+    if (!state.cols.email) problems.push(t('Pick which column holds the email addresses (Contacts page).'));
+    if (!$('#subject').value.trim()) problems.push(t('The email has no subject.'));
+    if (!$('#body').value.trim()) problems.push(t('The email has no text.'));
+    if (!state.settings.smtp.host) problems.push(t('Email server is not set up yet (Settings).'));
+  }
+  if (sms) {
+    if (!state.cols.phone) problems.push(t('Pick which column holds the phone numbers (Contacts page).'));
+    if (!$('#smsText').value.trim()) problems.push(t('The SMS has no text.'));
+    if (!state.settings.sms.address) problems.push(t('Phone is not set up yet (Settings).'));
+  }
+  const missing = Tpl.missingFields([$('#subject').value, $('#body').value, $('#smsText').value].join(' '), state.columns);
+  if (missing.length && state.columns.length) warnings.push(t('Placeholder %{list} has no matching column and will be sent as written.', { list: missing.map((m) => '{' + m + '}').join(', ') }));
+  if (email && sel.length - nEmail) warnings.push(t('Contacts without a valid email (skipped for email): %{n}', { n: sel.length - nEmail }));
+  if (sms && sel.length - nSms) warnings.push(t('Contacts without a valid phone number (skipped for SMS): %{n}', { n: sel.length - nSms }));
+  const totalMb = state.attachments.reduce((a, f) => a + f.size, 0) / 1048576;
+  if (email && totalMb > 10) warnings.push(t('Attachments total %{mb} MB. Many mail servers reject emails over 10–25 MB.', { mb: totalMb.toFixed(1) }));
+  const secs = nEmail * state.settings.emailDelayMs / 1000 + nSms * state.settings.smsDelayMs / 1000;
+  return { sel, email, sms, nEmail, nSms, smsSeg, problems, warnings, secs };
+}
+function fmtTime(s) {
+  const sl = I18N.lang === 'sl';
+  if (s < 60) return Math.round(s) + ' s';
+  if (s < 3600) return Math.round(s / 60) + ' min';
+  return (s / 3600).toFixed(1).replace('.', sl ? ',' : '.') + ' h';
+}
+function whatText(p) {
+  return [p.email && p.nEmail ? I18N.plural(p.nEmail, 'email') : '', p.sms && p.nSms ? `${p.nSms} SMS` : ''].filter(Boolean).join(' + ');
+}
+function renderSummary() {
+  if (!state.settings) return;
+  readSettingsForm();
+  const p = plan();
+  $('#summary').innerHTML =
+    `<div class="sum"><b>${p.sel.length}</b><span>${esc(t('contacts selected'))}</span></div>` +
+    `<div class="sum"><b>${p.email ? p.nEmail : '—'}</b><span>${esc(t('emails to send'))}</span></div>` +
+    `<div class="sum"><b>${p.sms ? p.nSms : '—'}</b><span>${esc(t('SMS to send'))}${p.smsSeg > 1 ? esc(t(' (%{n} parts each)', { n: p.smsSeg })) : ''}</span></div>` +
+    `<div class="sum"><b>~${fmtTime(p.secs)}</b><span>${esc(t('estimated time with pauses'))}</span></div>`;
+  $('#warnList').innerHTML = p.problems.map((x) => `<div class="bad">✕ ${esc(x)}</div>`).join('') + p.warnings.map((x) => `<div class="warn">⚠ ${esc(x)}</div>`).join('');
+  const n = p.nEmail + p.nSms;
+  $('#btnSend').disabled = !!p.problems.length || !n || state.running;
+  $('#btnTest').disabled = !!p.problems.length || state.running;
+  $('#btnSend').textContent = n ? t('Send') + ' ' + whatText(p) : t('Send');
+}
+
+function buildJob(rows, columns) {
+  return {
+    rows, columns,
+    channels: { email: $('#chEmail').checked, sms: $('#chSms').checked },
+    email: { subject: $('#subject').value, body: $('#body').value, attachments: state.attachments.map((a) => a.path) },
+    smsText: $('#smsText').value,
+  };
+}
+
+function confirmBox(title, text) {
+  return new Promise((resolve) => {
+    $('#cfTitle').textContent = title; $('#cfText').textContent = text;
+    $('#confirm').classList.remove('hidden');
+    const done = (v) => { $('#confirm').classList.add('hidden'); $('#cfYes').onclick = $('#cfNo').onclick = null; resolve(v); };
+    $('#cfYes').onclick = () => done(true); $('#cfNo').onclick = () => done(false);
+  });
+}
+
+// Progress text is kept as data so it can be re-translated.
+function renderProgressText() {
+  const pr = state.progress;
+  if (!pr) return;
+  let s;
+  if (pr.kind === 'busy') s = t(pr.key);
+  else if (pr.kind === 'count') s = `${pr.done} / ${pr.total}`;
+  else {
+    s = t(pr.cancelled ? 'Stopped. ' : pr.isTest ? 'Test done. ' : 'Done. ') +
+      t('%{sent} sent, %{failed} failed, %{skipped} skipped', pr.counts) + (pr.isTest ? t(' — check your inbox and phone.') : '');
+    if (pr.saved) s += t(' · report saved');
+  }
+  $('#progressText').textContent = s;
+}
+function detailText(ev) {
+  const d = ev.detail || '';
+  const m = d.match(/^queued on phone, id (.+)$/);
+  if (m) return t('queued on phone, id %{id}', { id: m[1] });
+  return t(d);
+}
+function logRow(ev) {
+  const tr = document.createElement('tr');
+  tr.innerHTML = `<td>${ev.row}</td><td>${esc(ev.who)}</td><td>${ev.channel === 'email' ? esc(t('Email')) : 'SMS'}</td><td>${esc(ev.to)}</td>` +
+    `<td><span class="st ${ev.status}">${esc(t(ev.status))}</span></td><td class="detail">${esc(detailText(ev))}</td>`;
+  return tr;
+}
+function renderLog() {
+  const tb = $('#logTable tbody');
+  tb.innerHTML = '';
+  for (const ev of state.results) tb.prepend(logRow(ev));
+}
+
+async function run(job, isTest) {
+  await persist();
+  state.running = true; state.results = [];
+  renderLog();
+  $('#logWrap').classList.remove('hidden');
+  $('#progress').classList.remove('hidden');
+  $('#progressBar').style.width = '0';
+  state.progress = { kind: 'busy', key: isTest ? 'Sending test…' : 'Starting…' }; renderProgressText();
+  $('#btnCancel').classList.toggle('hidden', isTest);
+  $('#btnExport').classList.add('hidden');
+  renderSummary();
+  const out = await window.api.start({ ...job, lang: I18N.lang });
+  state.running = false;
+  $('#btnCancel').classList.add('hidden');
+  if (out.error) { alert(out.error); renderSummary(); return; }
+  const r = out.results;
+  const c = (s) => r.filter((x) => x.status === s).length;
+  $('#progressBar').style.width = '100%';
+  state.progress = { kind: 'end', isTest, cancelled: out.cancelled, counts: { sent: c('sent') + c('test'), failed: c('failed'), skipped: c('skipped') } };
+  renderProgressText();
+  if (!isTest) $('#btnExport').classList.remove('hidden');
+  renderSummary();
+}
+
+window.api.onProgress((ev) => {
+  state.results.push(ev);
+  $('#progressBar').style.width = (100 * ev.done / ev.total) + '%';
+  state.progress = { kind: 'count', done: ev.done, total: ev.total }; renderProgressText();
+  $('#logTable tbody').prepend(logRow(ev));
+});
+
+$('#btnTest').addEventListener('click', async () => {
+  const p = plan();
+  const me = $('#testEmail').value.trim(), myPhone = $('#testPhone').value.trim();
+  if (p.email && !Valid.isEmail(me)) return alert(t('Enter your own email address for the test.'));
+  if (p.sms && !Valid.normalizePhone(myPhone, cc()).ok) return alert(t('Enter your own phone number for the test.'));
+  const row = { ...p.sel[0], __email: me, __phone: myPhone };
+  const job = buildJob([row], { email: '__email', phone: '__phone', name: state.cols.name });
+  job.email.subject = '[TEST] ' + job.email.subject;
+  await run(job, true);
+});
+
+$('#btnSend').addEventListener('click', async () => {
+  const p = plan();
+  const again = state.sentOnce ? t('You already sent to this list in this session — everyone will get it a second time. ') : '';
+  const ok = await confirmBox(t('Send %{what}?', { what: whatText(p) }),
+    again + t('This sends to %{n} contacts and takes about %{time}. Keep the app open (and the phone on Wi-Fi) until it finishes. You can stop at any time.', { n: p.sel.length, time: fmtTime(p.secs) }));
+  if (!ok) return;
+  await run(buildJob(p.sel, { ...state.cols }), false);
+  state.sentOnce = true;
+});
+$('#btnCancel').addEventListener('click', () => { window.api.cancel(); state.progress = { kind: 'busy', key: 'Stopping after the current message…' }; renderProgressText(); });
+$('#btnExport').addEventListener('click', async () => {
+  const path = await window.api.exportLog(state.results.map((r) => ({ ...r, status: t(r.status), detail: detailText(r), channel: r.channel === 'email' ? t('Email') : 'SMS' })), I18N.lang);
+  if (path && state.progress) { state.progress.saved = true; renderProgressText(); }
+});
+
+// ---------- start ----------
+(async () => {
+  state.settings = await window.api.loadSettings();
+  fillSettingsForm();
+  const d = state.settings.draft;
+  $('#subject').value = d.subject; $('#body').value = d.body; $('#smsText').value = d.smsText;
+  $('#chEmail').checked = d.channels.email; $('#chSms').checked = d.channels.sms;
+  setLang(state.settings.lang || 'sl', false);
+  syncChannels();
+  if (!state.settings.smtp.host && !state.settings.sms.address) show('settings');
+})();

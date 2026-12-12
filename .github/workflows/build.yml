@@ -1,0 +1,64 @@
+name: Build and release
+
+# Runs on every push to main and from the Actions tab.
+# Builds the Windows installer and the Mac app, then publishes them as the
+# "latest" release, so the download link never changes:
+#   https://github.com/<owner>/<repo>/releases/latest
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            cmd: npm run dist:win
+            files: dist/*.exe
+          - os: macos-latest
+            cmd: npm run dist:mac
+            files: dist/*.dmg
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install
+      - run: npm test
+      - run: ${{ matrix.cmd }}
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-${{ matrix.os }}
+          path: ${{ matrix.files }}
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Rename for simple links
+        run: |
+          cd out
+          for f in *.exe; do mv "$f" "Razposlji-Windows-Setup.exe"; done
+          for f in *.dmg; do mv "$f" "Razposlji-Mac.dmg"; done
+          ls -la
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Razpošlji 1.0.${{ github.run_number }}
+          make_latest: true
+          body: |
+            **Windows:** download `Razposlji-Windows-Setup.exe` and run it. If Windows SmartScreen warns, click *More info → Run anyway*.
+            **Mac:** download `Razposlji-Mac.dmg`, open it and drag Razpošlji to Applications. The first time, right-click the app → *Open* → *Open*.
+          files: out/*

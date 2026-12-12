@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<title>Razpošlji</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<aside class="side">
+  <div class="brandtile"><img src="ikc-logo.png" alt="Ipavčev kulturni center Šentjur"></div>
+  <div class="brand"><div><b>Razpošlji</b><small>Bulk email &amp; SMS</small></div></div>
+  <div class="lang" role="group" aria-label="Language"><button data-lang="sl">SL</button><button data-lang="en">EN</button></div>
+  <nav>
+    <button data-view="contacts" class="active"><span class="num">1</span>Contacts<em id="navContacts"></em></button>
+    <button data-view="message"><span class="num">2</span>Message</button>
+    <button data-view="send"><span class="num">3</span>Review &amp; send</button>
+    <div class="sep"></div>
+    <button data-view="settings"><span class="num">⚙</span>Settings</button>
+  </nav>
+  <svg class="side-art" viewBox="0 0 230 330" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+    <g fill="none" stroke="#f4ece0" stroke-width="2.5" opacity=".9"><circle cx="40" cy="330" r="150"/><circle cx="40" cy="330" r="135"/><circle cx="40" cy="330" r="120"/></g>
+    <circle cx="40" cy="330" r="104" fill="#c87c59"/>
+    <path d="M150 150 h80 v80 a80 80 0 0 1 -80 -80z" fill="#c4a66a"/>
+    <circle cx="196" cy="290" r="18" fill="#929e83"/>
+    <g fill="#91a9c9"><circle cx="150" cy="40" r="3.5"/><circle cx="164" cy="40" r="3.5"/><circle cx="178" cy="40" r="3.5"/><circle cx="192" cy="40" r="3.5"/><circle cx="150" cy="54" r="3.5"/><circle cx="164" cy="54" r="3.5"/><circle cx="178" cy="54" r="3.5"/><circle cx="192" cy="54" r="3.5"/><circle cx="150" cy="68" r="3.5"/><circle cx="164" cy="68" r="3.5"/><circle cx="178" cy="68" r="3.5"/><circle cx="192" cy="68" r="3.5"/><circle cx="150" cy="82" r="3.5"/><circle cx="164" cy="82" r="3.5"/><circle cx="178" cy="82" r="3.5"/><circle cx="192" cy="82" r="3.5"/></g>
+  </svg>
+  <div class="conn">
+    <div class="chip" id="chipMail"><i></i>Email: not tested</div>
+    <div class="chip" id="chipPhone"><i></i>Phone: not tested</div>
+  </div>
+</aside>
+
+<main>
+  <svg class="bg-art" viewBox="0 0 330 900" preserveAspectRatio="xMaxYMin meet" aria-hidden="true">
+    <path d="M330 0 v170 a170 170 0 0 1 -170 -170z" fill="#929e83" opacity=".55"/>
+    <g stroke="#c4a66a" stroke-width="2" opacity=".7"><line x1="230" y1="0" x2="230" y2="120"/><line x1="242" y1="0" x2="242" y2="120"/><line x1="254" y1="0" x2="254" y2="120"/></g>
+    <path d="M330 640 a110 110 0 0 0 0 220z" fill="#8c5e65" opacity=".45"/>
+    <g fill="#c87c59" opacity=".55"><circle cx="262" cy="880" r="3.5"/><circle cx="276" cy="880" r="3.5"/><circle cx="290" cy="880" r="3.5"/><circle cx="262" cy="866" r="3.5"/><circle cx="276" cy="866" r="3.5"/><circle cx="290" cy="866" r="3.5"/><circle cx="262" cy="852" r="3.5"/><circle cx="276" cy="852" r="3.5"/><circle cx="290" cy="852" r="3.5"/></g>
+  </svg>
+  <!-- CONTACTS -->
+  <section id="view-contacts" class="view active">
+    <header><h1>Contacts</h1><p>Open an Excel or CSV file. The first row must hold the column names (for example Ime, Priimek, E-pošta, Telefon).</p></header>
+    <div class="bar">
+      <button class="primary" id="btnOpen">Open Excel / CSV…</button>
+      <span class="file" id="fileName">No file loaded</span>
+    </div>
+    <div id="mapping" class="card hidden">
+      <div class="grid3">
+        <label>Email column<select id="colEmail"></select></label>
+        <label>Phone column<select id="colPhone"></select></label>
+        <label>Name column (for the report)<select id="colName"></select></label>
+      </div>
+      <div class="stats" id="contactStats"></div>
+    </div>
+    <div id="tableWrap" class="tablewrap hidden"><table id="contactTable" data-dynamic></table></div>
+    <div id="emptyContacts" class="empty">
+      <div class="emptyart">▦</div>
+      <p data-th="emptyContacts">No contacts yet. Every column in your file becomes a placeholder you can use in the message, like <code>{Ime}</code>.</p>
+    </div>
+  </section>
+
+  <!-- MESSAGE -->
+  <section id="view-message" class="view">
+    <header><h1>Message</h1><p>Click a placeholder to insert it. Each contact gets their own values filled in.</p></header>
+    <div class="msglayout">
+      <div class="editor">
+        <div class="channels">
+          <label class="toggle"><input type="checkbox" id="chEmail"><span>Email</span></label>
+          <label class="toggle"><input type="checkbox" id="chSms"><span>SMS</span></label>
+        </div>
+        <div class="placeholders" id="placeholders" data-dynamic><span class="muted">Load contacts to see placeholders.</span></div>
+
+        <div class="card" id="emailCard">
+          <h3>Email</h3>
+          <label>Subject<input id="subject" placeholder="Vabilo: {Dogodek}"></label>
+          <label>Text<textarea id="body" rows="11" placeholder="Pozdravljeni {Ime},&#10;&#10;…"></textarea></label>
+          <div class="attach">
+            <button id="btnAttach">Attach files…</button>
+            <ul id="attachList" data-dynamic></ul>
+          </div>
+        </div>
+
+        <div class="card" id="smsCard">
+          <h3>SMS</h3>
+          <label>Text<textarea id="smsText" rows="4" placeholder="Pozdravljeni {Ime}, …"></textarea></label>
+          <div class="smsinfo" id="smsInfo"></div>
+        </div>
+      </div>
+
+      <div class="preview">
+        <div class="pvhead">
+          <b>Preview</b>
+          <div class="pvnav"><button id="pvPrev">‹</button><span id="pvWho">—</span><button id="pvNext">›</button></div>
+        </div>
+        <div class="pvmail" id="pvMail">
+          <div class="pvmeta"><span>To</span><b id="pvTo" data-dynamic></b></div>
+          <div class="pvmeta"><span>Subject</span><b id="pvSubject" data-dynamic></b></div>
+          <iframe id="pvFrame" class="pvframe" sandbox="allow-same-origin" title="Email preview"></iframe>
+          <div class="pvbody hidden" id="pvBody" data-dynamic></div>
+          <div class="pvatt" id="pvAtt"></div>
+        </div>
+        <div class="pvsms" id="pvSms">
+          <div class="pvto" id="pvSmsTo"></div>
+          <div class="bubble" id="pvSmsText" data-dynamic></div>
+        </div>
+        <div class="warn hidden" id="pvMissing"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SEND -->
+  <section id="view-send" class="view">
+    <header><h1>Review &amp; send</h1><p>Send a test to yourself first, then send to everyone.</p></header>
+    <div class="summary" id="summary"></div>
+    <div class="warnlist" id="warnList"></div>
+
+    <div class="card">
+      <h3>Test to myself</h3>
+      <div class="grid3">
+        <label>My email<input id="testEmail" placeholder="you@work.si"></label>
+        <label>My phone<input id="testPhone" placeholder="041 123 456"></label>
+        <div class="end"><button id="btnTest">Send test (uses contact 1)</button></div>
+      </div>
+    </div>
+
+    <div class="sendrow">
+      <button class="primary big" id="btnSend">Send</button>
+      <button class="danger hidden" id="btnCancel">Stop</button>
+      <button class="hidden" id="btnExport">Save report…</button>
+    </div>
+    <div class="progress hidden" id="progress"><div id="progressBar"></div><span id="progressText"></span></div>
+    <div class="tablewrap log hidden" id="logWrap"><table id="logTable"><thead><tr><th>Row</th><th>Name</th><th>Channel</th><th>To</th><th>Status</th><th>Detail</th></tr></thead><tbody data-dynamic></tbody></table></div>
+  </section>
+
+  <!-- SETTINGS -->
+  <section id="view-settings" class="view">
+    <header><h1>Settings</h1><p id="secureNote"></p></header>
+    <div class="settings">
+      <div class="card">
+        <h3>Work email (SMTP)</h3>
+        <label>Preset
+          <select id="smtpPreset">
+            <option value="">Custom / my work mail server</option>
+            <option value="smtp.office365.com|587">Microsoft 365 / Outlook</option>
+            <option value="smtp.gmail.com|587">Google Workspace / Gmail</option>
+            <option value="smtp.zoho.eu|587">Zoho Mail (EU)</option>
+          </select>
+        </label>
+        <div class="grid2">
+          <label>Server (host)<input id="smtpHost" placeholder="mail.yourdomain.si"></label>
+          <label>Port<input id="smtpPort" type="number" placeholder="587"></label>
+          <label>Username<input id="smtpUser" placeholder="usually your email address"></label>
+          <label>Password<input id="smtpPass" type="password" placeholder="password or app password"></label>
+          <label>Sender name<input id="smtpFromName" placeholder="IKC Šentjur"></label>
+          <label>Sender address<input id="smtpFromAddress" placeholder="info@…"></label>
+          <label>Reply-to (optional)<input id="smtpReplyTo"></label>
+          <label class="check"><input type="checkbox" id="smtpSelfSigned"> Allow self-signed certificate</label>
+        </div>
+        <div class="testrow"><button id="btnTestSmtp">Test connection</button><span id="smtpResult"></span></div>
+        <p class="hint" data-th="smtpHint">Ask whoever runs the IKC mail for the SMTP server and port. Microsoft 365 and Gmail accounts with two-step sign-in need an <i>app password</i> here, not your normal password.</p>
+      </div>
+
+      <div class="card">
+        <h3>Android phone (SMS)</h3>
+        <ol class="steps">
+          <li data-th="step1">On the phone, install <b>SMS Gateway for Android</b> (free, open source: github.com/capcom6/android-sms-gateway, or from Google Play).</li>
+          <li data-th="step2">Open it, switch on <b>Local server</b>, and tap <b>Online</b>.</li>
+          <li data-th="step3">Copy the address, username and password it shows into the fields below.</li>
+          <li data-th="step4">The phone and this computer must be on the same Wi-Fi.</li>
+        </ol>
+        <div class="grid2">
+          <label>Phone address<input id="smsAddress" placeholder="192.168.1.50:8080"></label>
+          <label>Username<input id="smsUser"></label>
+          <label>Password<input id="smsPass" type="password"></label>
+          <label>Default country code<input id="countryCode" placeholder="386"></label>
+        </div>
+        <div class="testrow"><button id="btnTestPhone">Test phone</button><span id="phoneResult"></span></div>
+      </div>
+
+      <div class="card">
+        <h3>How the email looks</h3>
+        <label class="check"><input type="checkbox" id="lookDesign"> Designed email with IKC header and footer (otherwise plain text)</label>
+        <label class="check"><input type="checkbox" id="lookImages"> Show attached pictures (e.g. the poster) inside the email</label>
+        <div class="grid2">
+          <label>Footer (you can use placeholders like {Ime})<textarea id="lookFooter" rows="4"></textarea></label>
+          <div>
+            <label>Unsubscribe line<textarea id="lookOptOut" rows="2"></textarea></label>
+            <label>Default button text<input id="lookButton"></label>
+          </div>
+        </div>
+        <p class="hint" data-th="lookHint">A paragraph that is only a link becomes a button. Write <code>Kupi vstopnice | https://…</code> to choose the button text.</p>
+      </div>
+
+      <div class="card">
+        <h3>Pacing</h3>
+        <p class="hint">Pausing between messages keeps your mail server and mobile operator from flagging you as spam.</p>
+        <div class="grid2">
+          <label>Seconds between emails<input id="emailDelay" type="number" min="0" step="0.5"></label>
+          <label>Seconds between SMS<input id="smsDelay" type="number" min="0" step="0.5"></label>
+        </div>
+      </div>
+      <div class="savebar"><button class="primary" id="btnSaveSettings">Save settings</button><span id="saveResult"></span></div>
+    </div>
+  </section>
+</main>
+
+<div class="modal hidden" id="confirm">
+  <div class="box">
+    <h2 id="cfTitle"></h2>
+    <p id="cfText"></p>
+    <div class="actions"><button id="cfNo">Cancel</button><button class="primary" id="cfYes">Send now</button></div>
+  </div>
+</div>
+
+<script src="../lib/template.js"></script>
+<script src="../lib/validate.js"></script>
+<script src="../lib/email-template.js"></script>
+<script src="i18n.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
