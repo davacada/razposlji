@@ -1,4 +1,6 @@
 'use strict';
+process.env.RZ_MS_AUTHORITY = 'http://127.0.0.1:8091';
+process.env.RZ_MS_GRAPH = 'http://127.0.0.1:8092';
 // End-to-end test: fake SMTP server + fake Android SMS Gateway, real campaign run.
 const assert = require('assert');
 const http = require('http');
@@ -87,6 +89,76 @@ const { runCampaign, testSmtp, testPhone } = require('../lib/sender');
     ['+38641123456', 'Zivjo Ana, vabljeni!'], ['+38631555666', 'Zivjo Marko, vabljeni!'],
   ]);
   assert.strictEqual(events.at(-1).done, events.at(-1).total);
+
+  // --- IKC events page
+  const { parse } = require('node-html-parser');
+  const E = require('../lib/events');
+  const evs = E.parseEvents(parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'dogodki.html'), 'utf8')));
+  assert.strictEqual(evs.length, 4);
+  assert.deepStrictEqual([evs[0].title, evs[0].cancelled], ['Gospodarji neumnosti', true]);
+  assert.deepStrictEqual([evs[1].date, evs[1].time, evs[1].venue, evs[1].price, evs[1].label], ['2026-12-15', '19:00', 'IKC velika dvorana', '23,90 €', 'Romantična komedija']);
+  assert.strictEqual(evs[2].url, 'https://www.knjiznica-sentjur.si/ikc_vabi/stirje-neustrasni/');
+  assert.strictEqual(evs[2].time, '09:00 in 10:30');
+  assert.strictEqual(evs[2].price, '');
+  assert.strictEqual(E.formatWhen(evs[1]), 'tor 15. 12. 2026 · 19:00');
+
+  // --- Microsoft 365: fake sign-in server + fake Graph
+  const msauth = require('../lib/msauth');
+  let lastRefresh = 'rt-1', graphMails = [];
+  const authority = http.createServer((req, res) => {
+    const u = new URL(req.url, 'http://x');
+    if (u.pathname.endsWith('/authorize')) {
+      assert.strictEqual(u.searchParams.get('code_challenge_method'), 'S256');
+      assert.ok(u.searchParams.get('scope').includes('Mail.Send'));
+      res.writeHead(302, { Location: `${u.searchParams.get('redirect_uri')}/?code=abc&state=${u.searchParams.get('state')}` });
+      return res.end();
+    }
+    let b = ''; req.on('data', (x) => (b += x));
+    req.on('end', () => {
+      const q = new URLSearchParams(b);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      if (q.get('grant_type') === 'authorization_code') {
+        assert.strictEqual(q.get('code'), 'abc'); assert.ok(q.get('code_verifier'));
+        return res.end(JSON.stringify({ access_token: 'at-1', refresh_token: 'rt-1', expires_in: 3600 }));
+      }
+      assert.strictEqual(q.get('refresh_token'), lastRefresh);
+      lastRefresh = 'rt-2';
+      res.end(JSON.stringify({ access_token: 'at-2', refresh_token: 'rt-2', expires_in: 3600 }));
+    });
+  });
+  await new Promise((r) => authority.listen(8091, '127.0.0.1', r));
+  const graph = http.createServer((req, res) => {
+    if (req.url.startsWith('/v1.0/me?')) { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ displayName: 'David Mosquera', mail: 'david@ikc.example' })); }
+    let b = ''; req.on('data', (x) => (b += x));
+    req.on('end', () => { assert.strictEqual(req.headers.authorization, 'Bearer at-2'); graphMails.push(Buffer.from(b, 'base64').toString()); res.writeHead(202); res.end(); });
+  });
+  await new Promise((r) => graph.listen(8092, '127.0.0.1', r));
+
+  const login = await msauth.login({ clientId: 'cid', tenant: 'tid', openUrl: async (url) => {
+    const r1 = await fetch(url, { redirect: 'manual' });       // the "browser" visits Microsoft
+    await fetch(r1.headers.get('location'));                     // and is sent back to the app
+  } });
+  assert.deepStrictEqual(login.account, { name: 'David Mosquera', email: 'david@ikc.example' });
+  assert.strictEqual(login.refreshToken, 'rt-1');
+
+  let saved = null;
+  const msRun = runCampaign({
+    rows: [c.rows[0]], columns: { email: 'E-pošta', phone: 'Telefon', name: 'Ime' },
+    channels: { email: true, sms: false },
+    email: { subject: 'Vabilo {Ime}', body: 'Pozdravljeni {Ime},\n\n{Dogodki}\n\nLep pozdrav', attachments: [],
+      events: [{ ...evs[1], imageData: 'data:image/png;base64,' + fs.readFileSync(path.join(__dirname, '..', 'renderer', 'ikc-logo.png')).toString('base64') }] },
+    smsText: '', onTokenRefresh: (rt) => { saved = rt; },
+    settings: { ...settings, mailMode: 'microsoft', ms: { clientId: 'cid', tenant: 'tid', refreshToken: 'rt-1', account: login.account } },
+  });
+  msRun.done.then(() => {});
+  const msOut = await msRun.done;
+  assert.deepStrictEqual(msOut.results.map((r) => r.status), ['sent'], JSON.stringify(msOut.results));
+  assert.strictEqual(saved, 'rt-2', 'rotated refresh token is handed back for saving');
+  const m = graphMails[0];
+  assert.ok(/From: .*david@ikc\.example/.test(m), 'sent from the signed-in account');
+  assert.ok(m.includes('Sam prjatla') && m.includes('cid:ev0@razposlji') && /Content-ID: <ev0@razposlji>/i.test(m), 'event with embedded picture');
+  assert.ok(/PRIHAJAJO/.test(m), 'plain-text part lists events');
+  authority.close(); graph.close();
 
   smtp.close(); phone.close();
   console.log('\nAll tests passed.');

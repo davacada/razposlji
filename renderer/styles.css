@@ -237,3 +237,30 @@ tr.off td { color: #b8a993; }
 .pvframe { display: block; width: 100%; height: 420px; border: 0; background: #e6d8c5; }
 .pvmail { padding: 0; }
 .preview { max-height: calc(100vh - 40px); overflow: auto; }
+
+/* events */
+#eventsCard { border-left: 6px solid var(--mustard); }
+.evhead { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.evhead h3 { margin: 0; }
+.evstatus { font-size: 12.5px; color: var(--muted); margin: 6px 0 10px; }
+.evstatus.err { color: var(--bad); }
+.evpick { display: flex; gap: 6px; align-items: center; font-size: 12.5px; color: var(--muted); margin-bottom: 8px; flex-wrap: wrap; }
+.evpick button { padding: 3px 10px; font-size: 12.5px; border-radius: 999px; }
+.evlist { list-style: none; margin: 0; padding: 0; max-height: 330px; overflow: auto; border-top: 1px solid var(--line); }
+.evlist li { display: grid; grid-template-columns: 22px 54px minmax(0, 1fr); gap: 10px; align-items: center; padding: 8px 2px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.evlist li.off { opacity: .55; }
+.evlist img, .evlist .noimg { width: 54px; height: 40px; object-fit: cover; display: block; background: #e3d6c3; }
+.evlist b { display: block; font-size: 13.5px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.evlist small { color: var(--muted); font-size: 12px; }
+.evlist .when { color: var(--terra); font-weight: 600; }
+.badge { background: var(--bad-bg); color: var(--bad); font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 8px; margin-left: 4px; }
+/* mail mode */
+.seg { display: inline-flex; border: 1px solid #cdbba2; border-radius: 999px; overflow: hidden; margin-bottom: 14px; }
+.seg button { border: 0; border-radius: 0; background: #fbf7f1; padding: 7px 16px; }
+.seg button.on { background: var(--navy); color: #fff; }
+.msacct { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: #fbf7f1; border: 1px solid var(--line); border-radius: 4px; margin-bottom: 12px; font-size: 13.5px; }
+.msacct .dot { width: 10px; height: 10px; border-radius: 50%; background: #c99a9f; flex: none; }
+.msacct.on .dot { background: #7c9a5e; }
+.msadmin { margin-top: 14px; font-size: 13px; }
+.msadmin summary { cursor: pointer; color: var(--navy); font-weight: 600; margin-bottom: 10px; }
+.common { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }

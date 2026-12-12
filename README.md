@@ -13,9 +13,17 @@ Phone numbers like `041 123 456` are converted to `+38641123456` automatically. 
 ## One-time setup
 
 ### Work email (Settings → Work email)
-- Ask whoever runs the IKC mail for the **SMTP server**, **port** (usually 587) and your username.
-- Microsoft 365 / Outlook and Gmail accounts with two-step sign-in need an **app password**, not your normal password.
-- Click **Test connection**.
+**Microsoft 365 (recommended for IKC).** Microsoft turns off password-based sending (SMTP AUTH) for Microsoft 365 by default at the end of December 2026, so Razpošlji signs in with your Microsoft account instead and sends through Microsoft Graph.
+
+One-time setup by the IT administrator (about 5 minutes):
+1. Sign in to https://entra.microsoft.com and open **App registrations → New registration**.
+2. Name: *Razpošlji*. Supported account types: *this organizational directory only*. Redirect URI: platform **Public client/native (mobile & desktop)**, address `http://localhost`.
+3. Under **API permissions** add Microsoft Graph delegated permissions **Mail.Send** and **User.Read**, then **Grant admin consent**.
+4. Copy the **Application (client) ID** and **Directory (tenant) ID** from Overview into Razpošlji (Settings → Work email → One-time setup).
+
+After that, each person clicks **Sign in with Microsoft 365** and logs in with their own work account. Emails go out from that account and show up in its Sent folder. Microsoft allows about 30 emails a minute and 10,000 recipients a day per mailbox, and each email (with attachments) must be under 4 MB.
+
+**Other mail server (SMTP)** is still available for non-Microsoft accounts.
 
 ### Android phone (Settings → Android phone)
 1. On the phone, install **SMS Gateway for Android** (free, open source): https://github.com/capcom6/android-sms-gateway/releases (or from Google Play).
@@ -48,6 +56,11 @@ The first time you open the unsigned Mac app: right-click it → **Open** → **
 ### Download link (GitHub)
 Every push to `main` builds a Windows installer and a Mac `.dmg` and publishes them at
 `https://github.com/<owner>/<repo>/releases/latest`. That link always gives the newest version.
+
+## Upcoming events
+On the Message page, **Upcoming events** loads the event list from https://www.knjiznica-sentjur.si/ikc/dogodki/ (automatically when the app starts if the list is more than 6 hours old, or with **Update**). Tick the events to include. By default, the next 30 days are ticked and cancelled events are left out. Each event appears in the email with its picture, date and time, venue, price and a link to its page. They go below your text, or wherever you write `{Dogodki}` on its own line.
+
+If the website's layout changes and events stop loading, `lib/events.js` is the one file to adjust.
 
 ## Good practice
 - Send only to people who agreed to get messages from IKC (GDPR). Adding a line like *"Če ne želite več prejemati obvestil, odgovorite NE."* is a good idea.

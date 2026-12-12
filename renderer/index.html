@@ -81,6 +81,17 @@
           </div>
         </div>
 
+        <div class="card" id="eventsCard">
+          <div class="evhead">
+            <h3>Upcoming events</h3>
+            <button id="btnEvUpdate">↻ Update</button>
+          </div>
+          <div class="evstatus" id="evStatus"></div>
+          <div class="evpick"><span>Select:</span><button data-ev="30">next 30 days</button><button data-ev="all">all</button><button data-ev="none">none</button></div>
+          <ul class="evlist" id="evList" data-dynamic></ul>
+          <p class="hint" data-th="evHint">Ticked events are added below your text. To put them somewhere else, write <code>{Dogodki}</code> on its own line.</p>
+        </div>
+
         <div class="card" id="smsCard">
           <h3>SMS</h3>
           <label>Text<textarea id="smsText" rows="4" placeholder="Pozdravljeni {Ime}, …"></textarea></label>
@@ -138,11 +149,36 @@
     <header><h1>Settings</h1><p id="secureNote"></p></header>
     <div class="settings">
       <div class="card">
-        <h3>Work email (SMTP)</h3>
+        <h3>Work email</h3>
+        <div class="seg" id="mailMode" role="group"><button data-mode="microsoft">Microsoft 365 sign-in</button><button data-mode="smtp">Other mail server (SMTP)</button></div>
+
+        <div id="msBox">
+          <div class="msacct" id="msAcct"></div>
+          <div class="testrow">
+            <button class="primary" id="btnMsLogin">Sign in with Microsoft 365</button>
+            <button id="btnMsTest">Check</button>
+            <button id="btnMsLogout">Sign out</button>
+            <span id="msResult"></span>
+          </div>
+          <details class="msadmin" id="msAdmin">
+            <summary>One-time setup by the IT administrator</summary>
+            <div class="grid2">
+              <label>Application (client) ID<input id="msClientId" placeholder="00000000-0000-0000-0000-000000000000"></label>
+              <label>Directory (tenant) ID<input id="msTenant" placeholder="organizations"></label>
+            </div>
+            <ol class="steps">
+              <li data-th="ms1">Sign in to <b>entra.microsoft.com</b> as an administrator and open <b>App registrations → New registration</b>.</li>
+              <li data-th="ms2">Name: <i>Razpošlji</i>. Supported account types: <i>this organizational directory only</i>. Redirect URI: platform <b>Public client/native (mobile &amp; desktop)</b>, address <code>http://localhost</code>.</li>
+              <li data-th="ms3">Under <b>API permissions</b> add Microsoft Graph delegated permissions <b>Mail.Send</b> and <b>User.Read</b>, then click <b>Grant admin consent</b>.</li>
+              <li data-th="ms4">Copy the <b>Application (client) ID</b> and <b>Directory (tenant) ID</b> from the Overview page into the two fields above. Every colleague then just clicks “Sign in”.</li>
+            </ol>
+          </details>
+        </div>
+
+        <div id="smtpBox">
         <label>Preset
           <select id="smtpPreset">
             <option value="">Custom / my work mail server</option>
-            <option value="smtp.office365.com|587">Microsoft 365 / Outlook</option>
             <option value="smtp.gmail.com|587">Google Workspace / Gmail</option>
             <option value="smtp.zoho.eu|587">Zoho Mail (EU)</option>
           </select>
@@ -152,13 +188,16 @@
           <label>Port<input id="smtpPort" type="number" placeholder="587"></label>
           <label>Username<input id="smtpUser" placeholder="usually your email address"></label>
           <label>Password<input id="smtpPass" type="password" placeholder="password or app password"></label>
-          <label>Sender name<input id="smtpFromName" placeholder="IKC Šentjur"></label>
           <label>Sender address<input id="smtpFromAddress" placeholder="info@…"></label>
-          <label>Reply-to (optional)<input id="smtpReplyTo"></label>
           <label class="check"><input type="checkbox" id="smtpSelfSigned"> Allow self-signed certificate</label>
         </div>
         <div class="testrow"><button id="btnTestSmtp">Test connection</button><span id="smtpResult"></span></div>
-        <p class="hint" data-th="smtpHint">Ask whoever runs the IKC mail for the SMTP server and port. Microsoft 365 and Gmail accounts with two-step sign-in need an <i>app password</i> here, not your normal password.</p>
+        </div>
+
+        <div class="grid2 common">
+          <label>Sender name<input id="smtpFromName" placeholder="IKC Šentjur"></label>
+          <label>Reply-to (optional)<input id="smtpReplyTo"></label>
+        </div>
       </div>
 
       <div class="card">
@@ -187,6 +226,8 @@
           <div>
             <label>Unsubscribe line<textarea id="lookOptOut" rows="2"></textarea></label>
             <label>Default button text<input id="lookButton"></label>
+            <label>Events heading<input id="lookEvTitle"></label>
+            <label>Event link text<input id="lookEvLink"></label>
           </div>
         </div>
         <p class="hint" data-th="lookHint">A paragraph that is only a link becomes a button. Write <code>Kupi vstopnice | https://…</code> to choose the button text.</p>
@@ -216,6 +257,7 @@
 <script src="../lib/template.js"></script>
 <script src="../lib/validate.js"></script>
 <script src="../lib/email-template.js"></script>
+<script src="../lib/events.js"></script>
 <script src="i18n.js"></script>
 <script src="app.js"></script>
 </body>

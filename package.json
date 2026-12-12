@@ -1,6 +1,6 @@
 {
   "name": "razposlji",
-  "productName": "Razpo\u0161lji",
+  "productName": "Razpošlji",
   "version": "1.0.0",
   "description": "Bulk personalised email (work SMTP) and SMS (via your Android phone) from an Excel/CSV contact list.",
   "main": "main.js",
@@ -13,6 +13,7 @@
     "dist:mac": "electron-builder --mac"
   },
   "dependencies": {
+    "node-html-parser": "^6.1.13",
     "nodemailer": "^6.9.16",
     "xlsx": "^0.18.5"
   },
@@ -23,7 +24,7 @@
   },
   "build": {
     "appId": "si.ikc-sentjur.razposlji",
-    "productName": "Razpo\u0161lji",
+    "productName": "Razpošlji",
     "files": [
       "main.js",
       "preload.js",

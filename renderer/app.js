@@ -16,6 +16,8 @@ const state = {
   chips: { mail: null, phone: null },
   smtpMsg: null, phoneMsg: null,
   progress: null,
+  events: [], evFetchedAt: '', evSel: new Set(), evLoading: false, evError: '',
+  msMsg: null,
 };
 
 // ---------- language ----------
@@ -32,7 +34,10 @@ function rerenderAll() {
   if (state.settings) $('#secureNote').textContent = t(state.settings.encrypted
     ? 'Passwords are stored encrypted with your system keychain.'
     : 'Note: this system has no keychain available, so passwords are stored in plain text in the app settings file.');
+  renderMailMode();
   renderChips();
+  renderResultMsg('#msResult', state.msMsg);
+  renderEvents();
   renderResultMsg('#smtpResult', state.smtpMsg);
   renderResultMsg('#phoneResult', state.phoneMsg);
   renderFileName();
@@ -68,9 +73,12 @@ function fillSettingsForm() {
   $('#smsDelay').value = s.smsDelayMs / 1000;
   $('#testEmail').value = s.testEmail || s.smtp.fromAddress || '';
   $('#testPhone').value = s.testPhone || '';
+  $('#msClientId').value = s.ms.clientId || ''; $('#msTenant').value = s.ms.tenant && s.ms.tenant !== 'organizations' ? s.ms.tenant : '';
+  if (!s.ms.clientId) $('#msAdmin').open = true;
   const L = s.emailLook;
   $('#lookDesign').checked = !!L.design; $('#lookImages').checked = !!L.inlineImages;
   $('#lookFooter').value = L.footer || ''; $('#lookOptOut').value = L.optOut || ''; $('#lookButton').value = L.buttonWord || '';
+  $('#lookEvTitle').value = L.eventsTitle || ''; $('#lookEvLink').value = L.eventsLinkText || '';
 }
 function readSettingsForm() {
   const s = state.settings;
@@ -83,7 +91,9 @@ function readSettingsForm() {
   s.emailLook = {
     design: $('#lookDesign').checked, inlineImages: $('#lookImages').checked,
     footer: $('#lookFooter').value, optOut: $('#lookOptOut').value.trim(), buttonWord: $('#lookButton').value.trim(),
+    eventsTitle: $('#lookEvTitle').value.trim(), eventsLinkText: $('#lookEvLink').value.trim(),
   };
+  s.ms = { ...s.ms, clientId: $('#msClientId').value.trim(), tenant: $('#msTenant').value.trim() || 'organizations' };
   return s;
 }
 async function persist() {
@@ -93,6 +103,7 @@ async function persist() {
   s.draft = {
     subject: $('#subject').value, body: $('#body').value, smsText: $('#smsText').value,
     channels: { email: $('#chEmail').checked, sms: $('#chSms').checked },
+    events: [...state.evSel],
   };
   s.testEmail = $('#testEmail').value.trim();
   s.testPhone = $('#testPhone').value.trim();
@@ -104,7 +115,7 @@ $('#smtpPreset').addEventListener('change', (e) => {
   const [h, p] = e.target.value.split('|');
   $('#smtpHost').value = h; $('#smtpPort').value = p;
 });
-['#lookDesign', '#lookImages', '#lookFooter', '#lookOptOut', '#lookButton'].forEach((id) =>
+['#lookDesign', '#lookImages', '#lookFooter', '#lookOptOut', '#lookButton', '#lookEvTitle', '#lookEvLink'].forEach((id) =>
   $(id).addEventListener('input', () => { readSettingsForm(); renderPreview(); scheduleSave(); }));
 $('#btnSaveSettings').addEventListener('click', async () => {
   await persist();
@@ -155,6 +166,132 @@ $('#btnTestPhone').addEventListener('click', async () => {
   renderResultMsg('#phoneResult', state.phoneMsg); renderChips();
   if (r.ok) persist();
 });
+
+// ---------- work email: Microsoft 365 or SMTP ----------
+function renderMailMode() {
+  if (!state.settings) return;
+  const mode = state.settings.mailMode === 'smtp' ? 'smtp' : 'microsoft';
+  $$('#mailMode button').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
+  $('#msBox').classList.toggle('hidden', mode !== 'microsoft');
+  $('#smtpBox').classList.toggle('hidden', mode !== 'smtp');
+  const ms = state.settings.ms;
+  const on = !!(ms.signedIn && ms.account);
+  $('#msAcct').className = 'msacct' + (on ? ' on' : '');
+  $('#msAcct').innerHTML = '<span class="dot"></span>' + (on
+    ? `<span>${esc(t('Signed in as'))} <b>${esc(ms.account.name || '')}</b> &lt;${esc(ms.account.email)}&gt;</span>`
+    : `<span>${esc(t('Not signed in. Click “Sign in with Microsoft 365” and log in with your work account.'))}</span>`);
+  $('#btnMsLogout').classList.toggle('hidden', !on);
+  $('#btnMsTest').classList.toggle('hidden', !on);
+  $('#btnMsLogin').textContent = t(on ? 'Sign in with another account' : 'Sign in with Microsoft 365');
+  if (mode === 'microsoft') state.chips.mail = on ? (state.chips.mail && state.chips.mail.ok === false ? state.chips.mail : { ok: true }) : null;
+}
+$$('#mailMode button').forEach((b) => b.addEventListener('click', () => {
+  state.settings.mailMode = b.dataset.mode;
+  if (b.dataset.mode === 'smtp') state.chips.mail = null;
+  renderMailMode(); renderChips(); renderSummary(); persist();
+}));
+function msErrorMsg(r) {
+  if (r.code === 'no_client_id') return { ok: false, key: 'Enter the Application (client) ID first (ask your IT administrator).' };
+  if (r.code === 'timeout') return { ok: false, key: 'Sign-in timed out. Try again.' };
+  if (r.code === 'access_denied') return { ok: false, key: 'Sign-in was cancelled.' };
+  return { ok: false, key: 'Microsoft says: %{err}', vars: { err: r.error } };
+}
+$('#btnMsLogin').addEventListener('click', async () => {
+  readSettingsForm();
+  const { clientId, tenant } = state.settings.ms;
+  if (!clientId) { $('#msAdmin').open = true; state.msMsg = msErrorMsg({ code: 'no_client_id' }); return renderResultMsg('#msResult', state.msMsg); }
+  state.msMsg = { busy: true, key: 'Finish signing in in the browser window that just opened…' }; renderResultMsg('#msResult', state.msMsg);
+  $('#btnMsLogin').disabled = true;
+  const r = await window.api.msLogin({ clientId, tenant });
+  $('#btnMsLogin').disabled = false;
+  if (r.ok) {
+    state.settings.ms = { ...state.settings.ms, account: r.account, signedIn: true };
+    state.settings.mailMode = 'microsoft';
+    state.msMsg = { ok: true, key: '✓ Signed in. Emails will be sent from %{email}.', vars: { email: r.account.email } };
+    state.chips.mail = { ok: true };
+  } else state.msMsg = msErrorMsg(r);
+  renderMailMode(); renderChips(); renderResultMsg('#msResult', state.msMsg); renderSummary();
+});
+$('#btnMsTest').addEventListener('click', async () => {
+  state.msMsg = { busy: true, key: 'Connecting…' }; renderResultMsg('#msResult', state.msMsg);
+  const r = await window.api.msTest();
+  state.msMsg = r.ok ? { ok: true, key: '✓ Connected and signed in' } : msErrorMsg(r);
+  state.chips.mail = { ok: r.ok, error: r.error };
+  renderChips(); renderResultMsg('#msResult', state.msMsg);
+});
+$('#btnMsLogout').addEventListener('click', async () => {
+  await window.api.msLogout();
+  state.settings.ms = { ...state.settings.ms, account: null, signedIn: false };
+  state.msMsg = null; state.chips.mail = null;
+  renderMailMode(); renderChips(); renderResultMsg('#msResult', null); renderSummary();
+});
+function mailReady() {
+  const s = state.settings;
+  return s.mailMode === 'smtp' ? !!s.smtp.host : !!(s.ms.signedIn && s.ms.account);
+}
+
+// ---------- IKC events ----------
+const localDate = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+function upcoming() { const today = localDate(); return state.events.filter((e) => !e.date || e.date >= today); }
+function selectedEvents() { return upcoming().filter((e) => state.evSel.has(e.id)); }
+function selectNext30() {
+  const until = localDate(new Date(Date.now() + 30 * 864e5));
+  state.evSel = new Set(upcoming().filter((e) => !e.cancelled && e.date && e.date <= until).map((e) => e.id));
+}
+function applyEvents(data, keepSel) {
+  state.events = data.events || []; state.evFetchedAt = data.fetchedAt || ''; state.evError = '';
+  const ids = new Set(state.events.map((e) => e.id));
+  if (keepSel && keepSel.length) state.evSel = new Set(keepSel.filter((id) => ids.has(id)));
+  else if (!keepSel) state.evSel = new Set([...state.evSel].filter((id) => ids.has(id)));
+  if (!state.evSel.size && !(keepSel && keepSel.length === 0 && state.settings.draft.eventsChosen)) selectNext30();
+}
+async function updateEvents() {
+  state.evLoading = true; renderEvents();
+  const r = await window.api.eventsUpdate();
+  state.evLoading = false;
+  if (r.error) state.evError = r.error; else applyEvents(r);
+  renderEvents(); renderPreview(); scheduleSave();
+}
+function fmtStamp(iso) {
+  const d = new Date(iso);
+  return `${d.getDate()}. ${d.getMonth() + 1}. ${d.getFullYear()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+function renderEvents() {
+  const st = $('#evStatus');
+  const list = upcoming();
+  st.className = 'evstatus' + (state.evError ? ' err' : '');
+  st.textContent = state.evLoading ? t('Loading events from the IKC website…')
+    : state.evError ? t('Could not load events: %{err}. Check the internet connection and try again.', { err: state.evError })
+    : state.evFetchedAt ? t('Updated %{when} · %{n} upcoming events · %{sel} selected', { when: fmtStamp(state.evFetchedAt), n: list.length, sel: selectedEvents().length })
+    : t('Not loaded yet. Click Update.');
+  $('#btnEvUpdate').disabled = state.evLoading;
+  $('#evList').innerHTML = list.map((e) => `<li data-id="${esc(e.id)}" class="${state.evSel.has(e.id) ? '' : 'off'}">
+    <input type="checkbox" ${state.evSel.has(e.id) ? 'checked' : ''} tabindex="-1">
+    ${e.imageData ? `<img src="${esc(e.imageData)}" alt="">` : '<span class="noimg"></span>'}
+    <span><b>${esc(e.title)}${e.cancelled ? `<span class="badge">${esc(t('CANCELLED'))}</span>` : ''}</b>
+    <small><span class="when">${esc(IkcEvents.formatWhen(e))}</span>${e.label ? ' · ' + esc(e.label) : ''}</small></span></li>`).join('');
+  $$('#evList li').forEach((li) => li.addEventListener('click', () => {
+    const id = li.dataset.id;
+    state.evSel.has(id) ? state.evSel.delete(id) : state.evSel.add(id);
+    state.settings.draft.eventsChosen = true;
+    renderEvents(); renderPreview(); scheduleSave();
+  }));
+}
+$('#btnEvUpdate').addEventListener('click', updateEvents);
+$$('.evpick button').forEach((b) => b.addEventListener('click', () => {
+  const k = b.dataset.ev;
+  if (k === 'all') state.evSel = new Set(upcoming().filter((e) => !e.cancelled).map((e) => e.id));
+  else if (k === 'none') state.evSel = new Set();
+  else selectNext30();
+  state.settings.draft.eventsChosen = true;
+  renderEvents(); renderPreview(); scheduleSave();
+}));
+function eventsForEmail() {
+  return selectedEvents().map((e) => ({
+    title: e.title, url: e.url, when: IkcEvents.formatWhen(e), label: e.label, venue: e.venue, price: e.price, date: e.date, time: e.time,
+    imageData: e.imageData || '',
+  }));
+}
 
 // ---------- contacts ----------
 $('#btnOpen').addEventListener('click', async () => {
@@ -256,6 +393,7 @@ function scheduleSave() { clearTimeout(saveTimer); saveTimer = setTimeout(persis
 
 function syncChannels() {
   $('#emailCard').classList.toggle('hidden', !$('#chEmail').checked);
+  $('#eventsCard').classList.toggle('hidden', !$('#chEmail').checked);
   $('#smsCard').classList.toggle('hidden', !$('#chSms').checked);
   $('#pvMail').classList.toggle('hidden', !$('#chEmail').checked);
   $('#pvSms').classList.toggle('hidden', !$('#chSms').checked);
@@ -291,6 +429,8 @@ function renderEmailFrame(subject, body, row) {
     design: L.design, subject: subject || t('(no subject)'), text: body || t('Your email text will appear here.'),
     headerSrc: 'email-header.png', images: inline.map((a) => ({ src: a.dataUrl, alt: a.name })),
     footer: Tpl.fill(L.footer || '', row), optOut: L.optOut, buttonWord: L.buttonWord,
+    events: eventsForEmail().map((e) => ({ ...e, imageSrc: L.design ? e.imageData : '' })),
+    eventsTitle: L.eventsTitle, eventsLink: L.eventsLinkText,
   });
   $('#pvAtt').textContent = others.length ? '📎 ' + others.map((a) => a.name).join(', ') : '';
   if (html === frameHtml) return;
@@ -328,7 +468,7 @@ function renderPreview() {
       (raw.encoding === 'Unicode' ? ` <span class="warnt">${esc(t(' — letters like č, š, ž switch the SMS to Unicode, which allows only 70 characters per SMS.'))}</span>` : '')
     : esc(t('Up to 160 characters fit in one SMS (70 if the text contains č, š, ž or emoji).'));
 
-  const missing = Tpl.missingFields([$('#subject').value, $('#body').value, $('#smsText').value].join(' '), state.columns);
+  const missing = Tpl.missingFields([$('#subject').value, $('#body').value, $('#smsText').value].join(' '), [...state.columns, 'Dogodki']);
   $('#pvMissing').classList.toggle('hidden', !missing.length || !state.columns.length);
   $('#pvMissing').textContent = missing.length ? t('No column named %{list} in your contacts. These will be sent as written.', { list: missing.map((m) => '{' + m + '}').join(', ') }) : '';
 }
@@ -349,14 +489,14 @@ function plan() {
     if (!state.cols.email) problems.push(t('Pick which column holds the email addresses (Contacts page).'));
     if (!$('#subject').value.trim()) problems.push(t('The email has no subject.'));
     if (!$('#body').value.trim()) problems.push(t('The email has no text.'));
-    if (!state.settings.smtp.host) problems.push(t('Email server is not set up yet (Settings).'));
+    if (!mailReady()) problems.push(t(state.settings.mailMode === 'smtp' ? 'Email server is not set up yet (Settings).' : 'Sign in with Microsoft 365 first (Settings).'));
   }
   if (sms) {
     if (!state.cols.phone) problems.push(t('Pick which column holds the phone numbers (Contacts page).'));
     if (!$('#smsText').value.trim()) problems.push(t('The SMS has no text.'));
     if (!state.settings.sms.address) problems.push(t('Phone is not set up yet (Settings).'));
   }
-  const missing = Tpl.missingFields([$('#subject').value, $('#body').value, $('#smsText').value].join(' '), state.columns);
+  const missing = Tpl.missingFields([$('#subject').value, $('#body').value, $('#smsText').value].join(' '), [...state.columns, 'Dogodki']);
   if (missing.length && state.columns.length) warnings.push(t('Placeholder %{list} has no matching column and will be sent as written.', { list: missing.map((m) => '{' + m + '}').join(', ') }));
   if (email && sel.length - nEmail) warnings.push(t('Contacts without a valid email (skipped for email): %{n}', { n: sel.length - nEmail }));
   if (sms && sel.length - nSms) warnings.push(t('Contacts without a valid phone number (skipped for SMS): %{n}', { n: sel.length - nSms }));
@@ -394,7 +534,7 @@ function buildJob(rows, columns) {
   return {
     rows, columns,
     channels: { email: $('#chEmail').checked, sms: $('#chSms').checked },
-    email: { subject: $('#subject').value, body: $('#body').value, attachments: state.attachments.map((a) => a.path) },
+    email: { subject: $('#subject').value, body: $('#body').value, attachments: state.attachments.map((a) => a.path), events: eventsForEmail() },
     smsText: $('#smsText').value,
   };
 }
@@ -506,5 +646,8 @@ $('#btnExport').addEventListener('click', async () => {
   $('#chEmail').checked = d.channels.email; $('#chSms').checked = d.channels.sms;
   setLang(state.settings.lang || 'sl', false);
   syncChannels();
-  if (!state.settings.smtp.host && !state.settings.sms.address) show('settings');
+  const cached = await window.api.eventsCached();
+  if (cached && cached.events) { applyEvents(cached, d.events || []); renderEvents(); renderPreview(); }
+  if (!cached || Date.now() - new Date(cached.fetchedAt).getTime() > 6 * 3600e3) updateEvents();
+  if (!mailReady() && !state.settings.sms.address) show('settings');
 })();

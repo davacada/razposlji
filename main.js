@@ -4,6 +4,9 @@ const path = require('path');
 const fs = require('fs');
 const { readContacts, guessColumns } = require('./lib/contacts');
 const { runCampaign, testSmtp, testPhone } = require('./lib/sender');
+const { parse: parseHtml } = require('node-html-parser');
+const { EVENTS_URL, parseEvents } = require('./lib/events');
+const msauth = require('./lib/msauth');
 
 let win;
 let current = null; // running campaign controller
@@ -28,16 +31,18 @@ const TX = {
 const tx = () => TX[loadSettings().lang === 'en' ? 'en' : 'sl'];
 
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
-const SECRET_KEYS = [['smtp', 'pass'], ['sms', 'pass']];
+const SECRET_KEYS = [['smtp', 'pass'], ['sms', 'pass'], ['ms', 'refreshToken']];
 
 const DEFAULTS = {
   smtp: { host: '', port: 587, user: '', pass: '', fromName: '', fromAddress: '', replyTo: '', allowSelfSigned: false },
   sms: { address: '', user: '', pass: '' },
   lang: 'sl',
+  mailMode: 'microsoft',
+  ms: { clientId: '', tenant: 'organizations', account: null, refreshToken: '' },
   countryCode: '386',
   emailDelayMs: 3000,
   smsDelayMs: 5000,
-  emailLook: { design: true, inlineImages: true, buttonWord: 'Več informacij', footer: 'Ipavčev kulturni center Šentjur\nenota Knjižnice Šentjur', optOut: 'Če ne želite več prejemati obvestil, odgovorite na to sporočilo z besedo ODJAVA.' },
+  emailLook: { design: true, inlineImages: true, buttonWord: 'Več informacij', footer: 'Ipavčev kulturni center Šentjur\nenota Knjižnice Šentjur', optOut: 'Če ne želite več prejemati obvestil, odgovorite na to sporočilo z besedo ODJAVA.', eventsTitle: 'Prihajajoči dogodki', eventsLinkText: 'Več o dogodku' },
   draft: { subject: '', body: '', smsText: '', channels: { email: true, sms: false } },
 };
 
@@ -52,6 +57,7 @@ function loadSettings() {
     ...DEFAULTS, ...s,
     smtp: { ...DEFAULTS.smtp, ...(s.smtp || {}) },
     sms: { ...DEFAULTS.sms, ...(s.sms || {}) },
+    ms: { ...DEFAULTS.ms, ...(s.ms || {}) },
     draft: { ...DEFAULTS.draft, ...(s.draft || {}) },
     emailLook: { ...DEFAULTS.emailLook, ...(s.emailLook || {}) },
   };
@@ -97,8 +103,84 @@ function createWindow() {
   });
 }
 
-ipcMain.handle('settings:load', () => ({ ...loadSettings(), encrypted: canEncrypt() }));
-ipcMain.handle('settings:save', (_e, s) => saveSettings(s));
+function forWindow(s) {
+  return { ...s, encrypted: canEncrypt(), ms: { ...s.ms, refreshToken: undefined, signedIn: !!s.ms.refreshToken } };
+}
+ipcMain.handle('settings:load', () => forWindow(loadSettings()));
+ipcMain.handle('settings:save', (_e, incoming) => {
+  const cur = loadSettings();
+  // The window never sees the Microsoft token or account; keep what is stored.
+  incoming.ms = { ...cur.ms, clientId: incoming.ms?.clientId ?? cur.ms.clientId, tenant: incoming.ms?.tenant || 'organizations' };
+  return saveSettings(incoming);
+});
+
+// ---------- Microsoft 365 ----------
+ipcMain.handle('ms:login', async (_e, { clientId, tenant }) => {
+  const sl = loadSettings().lang !== 'en';
+  try {
+    const r = await msauth.login({
+      clientId: String(clientId || '').trim(), tenant: String(tenant || '').trim() || 'organizations',
+      openUrl: (url) => shell.openExternal(url),
+      texts: sl ? { okTitle: 'Prijava uspešna', okText: 'To okno lahko zaprete in se vrnete v Razpošlji.', badTitle: 'Prijava ni uspela' } : {},
+    });
+    const st = loadSettings();
+    st.ms = { ...st.ms, clientId: String(clientId).trim(), tenant: String(tenant || '').trim() || 'organizations', account: r.account, refreshToken: r.refreshToken };
+    st.mailMode = 'microsoft';
+    saveSettings(st);
+    win?.focus();
+    return { ok: true, account: r.account };
+  } catch (e) {
+    win?.focus();
+    return { ok: false, code: e.code || '', error: e.message };
+  }
+});
+ipcMain.handle('ms:logout', () => {
+  const st = loadSettings();
+  st.ms = { ...st.ms, account: null, refreshToken: '' };
+  saveSettings(st);
+  return true;
+});
+ipcMain.handle('ms:test', async () => {
+  const st = loadSettings();
+  try {
+    const tm = msauth.tokenManager({ ...st.ms, onRefresh: (rt) => { const x = loadSettings(); x.ms.refreshToken = rt; saveSettings(x); } });
+    const account = await msauth.me(await tm.get());
+    return { ok: true, account };
+  } catch (e) { return { ok: false, code: e.code || '', error: e.message }; }
+});
+
+// ---------- IKC events ----------
+const eventsFile = () => path.join(app.getPath('userData'), 'events.json');
+async function toDataUrl(url) {
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
+    if (!res.ok) return '';
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length > 800 * 1024) return '';
+    const type = (res.headers.get('content-type') || 'image/jpeg').split(';')[0];
+    return `data:${type};base64,${buf.toString('base64')}`;
+  } catch { return ''; }
+}
+ipcMain.handle('events:cached', () => {
+  try { return JSON.parse(fs.readFileSync(eventsFile(), 'utf8')); } catch { return null; }
+});
+ipcMain.handle('events:update', async () => {
+  try {
+    const res = await fetch(process.env.RZ_EVENTS_URL || EVENTS_URL, { headers: { 'User-Agent': 'Razposlji/1.0 (IKC Sentjur)' }, signal: AbortSignal.timeout(20000) });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const events = parseEvents(parseHtml(await res.text()), EVENTS_URL);
+    if (!events.length) throw new Error('no events found on the page');
+    const queue = [...events];
+    await Promise.all(Array.from({ length: 6 }, async () => {
+      for (let e; (e = queue.shift());) e.imageData = e.image ? await toDataUrl(e.image) : '';
+    }));
+    const out = { fetchedAt: new Date().toISOString(), source: EVENTS_URL, events };
+    fs.writeFileSync(eventsFile(), JSON.stringify(out));
+    return out;
+  } catch (e) {
+    return { error: e.message };
+  }
+});
 
 ipcMain.handle('contacts:open', async () => {
   const r = await dialog.showOpenDialog(win, {
@@ -133,6 +215,7 @@ ipcMain.handle('test:phone', (_e, sms) => testPhone(sms));
 ipcMain.handle('campaign:start', async (_e, job) => {
   if (current) return { error: tx().running };
   job.settings = loadSettings();
+  job.onTokenRefresh = (rt) => { const x = loadSettings(); x.ms.refreshToken = rt; saveSettings(x); };
   job.countryCode = job.settings.countryCode;
   current = runCampaign(job, (ev) => win?.webContents.send('campaign:progress', ev));
   try {
