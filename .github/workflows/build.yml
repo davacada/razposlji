@@ -15,50 +15,71 @@ permissions:
 jobs:
   build:
     strategy:
+      fail-fast: false
       matrix:
         include:
           - os: windows-latest
-            cmd: npm run dist:win
-            files: dist/*.exe
+            main: npx electron-builder --win nsis --x64 --publish never
+            extra: ''
           - os: macos-latest
-            cmd: npm run dist:mac
-            files: dist/*.dmg
+            main: npx electron-builder --mac zip --universal --publish never
+            extra: npx electron-builder --mac dmg --universal --publish never
     runs-on: ${{ matrix.os }}
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
       - run: npm install
       - run: npm test
-      - run: ${{ matrix.cmd }}
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Build
+        shell: bash
+        run: |
+          set -o pipefail
+          ${{ matrix.main }} 2>&1 | tee build.log || {
+            # Show the end of the log as annotations (readable without signing in).
+            grep -vE '^\s+at ' build.log | tail -25 | while IFS= read -r l; do echo "::error::$l"; done
+            exit 1
+          }
+      - name: Build disk image (optional)
+        if: matrix.extra != ''
+        continue-on-error: true
+        shell: bash
+        run: |
+          for try in 1 2 3; do ${{ matrix.extra }} && break; sleep 15; done
       - uses: actions/upload-artifact@v4
         with:
           name: build-${{ matrix.os }}
-          path: ${{ matrix.files }}
+          path: |
+            dist/*.exe
+            dist/*.zip
+            dist/*.dmg
+          if-no-files-found: error
 
   release:
     needs: build
+    if: always() && contains(needs.build.result, 'success')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v5
         with:
           path: out
           merge-multiple: true
       - name: Rename for simple links
         run: |
           cd out
-          for f in *.exe; do mv "$f" "Razposlji-Windows-Setup.exe"; done
-          for f in *.dmg; do mv "$f" "Razposlji-Mac.dmg"; done
+          for f in *.exe; do [ -e "$f" ] && mv "$f" "Razposlji-Windows-Setup.exe"; done
+          for f in *.dmg; do [ -e "$f" ] && mv "$f" "Razposlji-Mac.dmg"; done
+          for f in *mac*.zip; do [ -e "$f" ] && mv "$f" "Razposlji-Mac.zip"; done
           ls -la
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.${{ github.run_number }}
-          name: Razpošlji 1.0.${{ github.run_number }}
+          tag_name: v1.1.${{ github.run_number }}
+          name: Razpošlji 1.1.${{ github.run_number }}
           make_latest: true
           body: |
             **Windows:** download `Razposlji-Windows-Setup.exe` and run it. If Windows SmartScreen warns, click *More info → Run anyway*.
-            **Mac:** download `Razposlji-Mac.dmg`, open it and drag Razpošlji to Applications. The first time, right-click the app → *Open* → *Open*.
+            **Mac:** download `Razposlji-Mac.dmg` (or `Razposlji-Mac.zip`), then move Razpošlji to Applications. The first time, right-click the app → *Open* → *Open*.
           files: out/*
