@@ -213,6 +213,11 @@ ipcMain.handle('update:install', async (_e, asset) => {
 });
 ipcMain.handle('update:page', (_e, url) => shell.openExternal(url));
 
+// ---------- pictures placed in the email preview ----------
+const layoutFile = () => path.join(app.getPath('userData'), 'layout.json');
+ipcMain.handle('layout:get', () => { try { return JSON.parse(fs.readFileSync(layoutFile(), 'utf8')); } catch { return []; } });
+ipcMain.handle('layout:set', (_e, list) => { fs.writeFileSync(layoutFile(), JSON.stringify(list || [])); return true; });
+
 // ---------- IKC events ----------
 const eventsFile = () => path.join(app.getPath('userData'), 'events.json');
 async function toDataUrl(url) {

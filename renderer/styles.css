@@ -273,3 +273,12 @@ tr.off td { color: #b8a993; }
 .updinfo .new { color: var(--terra); font-weight: 700; }
 #updProgress { margin: 12px 0 0; height: 24px; }
 #navUpdate { background: var(--mustard) !important; color: #2b2622 !important; }
+
+/* picture layout editor */
+.seg.small { margin: 0; }
+.seg.small button { padding: 3px 10px; font-size: 12px; }
+.pvhead { flex-wrap: wrap; gap: 8px; }
+.pvwrap { position: relative; overflow: hidden; background: #e6d8c5; }
+.pvwrap.desktop .pvframe { width: 660px; transform-origin: 0 0; }
+.pvdrop { font-size: 12px; color: var(--muted); padding: 8px 12px; border-top: 1px dashed #c4a66a; background: #f6efe3; line-height: 1.45; }
+.attach li.img { cursor: grab; }

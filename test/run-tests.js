@@ -146,8 +146,10 @@ const { runCampaign, testSmtp, testPhone } = require('../lib/sender');
     rows: [c.rows[0]], columns: { email: 'E-pošta', phone: 'Telefon', name: 'Ime' },
     channels: { email: true, sms: false },
     email: { subject: 'Vabilo {Ime}', body: 'Pozdravljeni {Ime},\n\n{Dogodki}\n\nLep pozdrav', attachments: [],
+      placed: [{ id: 'p1', slot: 1, widthPct: 50, align: 'right', name: 'poster.png', dataUrl: 'data:image/png;base64,' + fs.readFileSync(path.join(__dirname, '..', 'renderer', 'app-icon.png')).toString('base64') }],
       events: [{ ...evs[1], imageData: 'data:image/png;base64,' + fs.readFileSync(path.join(__dirname, '..', 'renderer', 'ikc-logo.png')).toString('base64') }] },
     smsText: '', onTokenRefresh: (rt) => { saved = rt; },
+    email2: null,
     settings: { ...settings, mailMode: 'microsoft', ms: { clientId: 'cid', tenant: 'tid', refreshToken: 'rt-1', account: login.account } },
   });
   msRun.done.then(() => {});
@@ -158,6 +160,8 @@ const { runCampaign, testSmtp, testPhone } = require('../lib/sender');
   assert.ok(/From: .*david@ikc\.example/.test(m), 'sent from the signed-in account');
   assert.ok(m.includes('Sam prjatla') && m.includes('cid:ev0@razposlji') && /Content-ID: <ev0@razposlji>/i.test(m), 'event with embedded picture');
   assert.ok(/PRIHAJAJO/.test(m), 'plain-text part lists events');
+  assert.ok(m.includes('cid:pl0@razposlji') && /Content-ID: <pl0@razposlji>/i.test(m) && /width=3D"260"/.test(m), 'placed picture embedded at half width');
+  assert.ok(!/pl0@razposlji/.test(m.split('Content-Type: text/html')[0].split('Content-Type: text/plain')[1] || ''), 'text part untouched');
   authority.close(); graph.close();
 
   smtp.close(); phone.close();

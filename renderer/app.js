@@ -464,7 +464,8 @@ $('#btnAttach').addEventListener('click', async () => {
 });
 function fmtSize(b) { return b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.ceil(b / 1024) + ' KB'; }
 function renderAttachments() {
-  $('#attachList').innerHTML = state.attachments.map((a, i) => `<li>📎 ${esc(a.name)} <span class="muted">${fmtSize(a.size)}</span><button data-i="${i}" title="${esc(t('Remove'))}">✕</button></li>`).join('');
+  $('#attachList').innerHTML = state.attachments.map((a, i) => `<li class="${a.dataUrl ? 'img' : ''}" ${a.dataUrl ? `draggable="true" data-att="${i}"` : ''}>📎 ${esc(a.name)} <span class="muted">${fmtSize(a.size)}</span><button data-i="${i}" title="${esc(t('Remove'))}">✕</button></li>`).join('');
+  $$('#attachList li[data-att]').forEach((li) => li.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/rz-attach', li.dataset.att); e.dataTransfer.effectAllowed = 'copy'; }));
   $$('#attachList button').forEach((b) => b.addEventListener('click', () => { state.attachments.splice(+b.dataset.i, 1); renderAttachments(); }));
   renderPreview();
 }
@@ -472,7 +473,56 @@ function renderAttachments() {
 function highlight(filled) {
   return esc(filled).replace(/\{([^{}]+)\}/g, '<mark class="missing">{$1}</mark>');
 }
+// ---------- email preview with picture layout editor ----------
+// Pictures dropped on the preview are kept apart from the text (state.placed) and placed in the
+// gaps between text blocks. They are saved on their own and sent as embedded images.
 let frameHtml = '';
+const EDITOR_CSS = `
+.rz-slot{height:0;transition:height .12s,margin .12s}
+body.rz-drag .rz-slot{height:12px;margin:3px 0;border:2px dashed #c4a66a;border-radius:6px;background:rgba(196,166,106,.12)}
+body.rz-drag .rz-slot.rz-hot{height:46px;background:rgba(200,124,89,.18);border-color:#c87c59}
+.rz-box{display:inline-block;position:relative;cursor:grab;outline:2px solid transparent;outline-offset:2px;vertical-align:top}
+.rz-box img{display:block;width:100%;height:auto;pointer-events:none}
+.rz-img:hover .rz-box,.rz-sel .rz-box{outline-color:#325a8b}
+.rz-tools{position:absolute;top:6px;left:50%;transform:translateX(-50%);display:none;background:rgba(43,38,34,.9);border-radius:999px;padding:3px;white-space:nowrap;z-index:2}
+.rz-sel .rz-tools{display:flex}
+.rz-tools b{font:600 13px/1 Arial,sans-serif;color:#fff;padding:6px 7px;border-radius:999px;cursor:pointer}
+.rz-tools b:hover{background:#c87c59}
+.rz-handle{position:absolute;right:-8px;bottom:-8px;width:18px;height:18px;background:#fff;border:3px solid #325a8b;border-radius:50%;cursor:nwse-resize;display:none;box-sizing:border-box;z-index:2}
+.rz-img[style*="text-align:right"] .rz-handle{right:auto;left:-8px;cursor:nesw-resize}
+.rz-img:hover .rz-handle,.rz-sel .rz-handle{display:block}
+.rz-pct{position:absolute;left:6px;bottom:6px;font:600 11px Arial,sans-serif;color:#fff;background:#325a8b;border-radius:8px;padding:2px 6px;display:none}
+.rz-sel .rz-pct,.rz-resizing .rz-pct{display:block}`;
+state.placed = []; state.selImg = null; state.pvWidth = 'phone';
+const PIC_RE = /^image\/(png|jpe?g|gif|webp)$/i;
+let layoutTimer;
+function saveLayout() { clearTimeout(layoutTimer); layoutTimer = setTimeout(() => window.api.layoutSet(state.placed), 400); }
+function placedBytes() { return state.placed.reduce((a, p) => a + Math.round((p.dataUrl.length - p.dataUrl.indexOf(',')) * 0.75), 0); }
+
+async function shrinkPicture(blob) {
+  const bmp = await createImageBitmap(blob);
+  const scale = Math.min(1, 1400 / bmp.width);
+  const c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+  const g = c.getContext('2d');
+  const png = /png|gif|webp/i.test(blob.type || '');
+  if (!png) { g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); }
+  g.drawImage(bmp, 0, 0, c.width, c.height);
+  return c.toDataURL(png ? 'image/png' : 'image/jpeg', 0.86);
+}
+function addPicture(dataUrl, name, slot) {
+  const id = 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  state.placed.push({ id, name, dataUrl, slot, widthPct: 100, align: 'center' });
+  state.selImg = id;
+  saveLayout(); renderPreview(); renderSummary();
+}
+function updatePicture(id, patch) {
+  const p = state.placed.find((x) => x.id === id);
+  if (!p) return;
+  Object.assign(p, patch);
+  saveLayout(); renderPreview();
+}
+
 function renderEmailFrame(subject, body, row) {
   const L = state.settings ? state.settings.emailLook : { design: true };
   const inline = L.design && L.inlineImages ? state.attachments.filter((a) => a.dataUrl) : [];
@@ -483,22 +533,123 @@ function renderEmailFrame(subject, body, row) {
     footer: Tpl.fill(L.footer || '', row), optOut: L.optOut, buttonWord: L.buttonWord,
     events: eventsForEmail().map((e) => ({ ...e, imageSrc: L.design ? e.imageData : '' })),
     eventsTitle: L.eventsTitle, eventsLink: L.eventsLinkText,
+    placed: state.placed.map((p) => ({ ...p, src: p.dataUrl })),
+    editor: true, editorCss: EDITOR_CSS, selected: state.selImg,
   });
   $('#pvAtt').textContent = others.length ? '📎 ' + others.map((a) => a.name).join(', ') : '';
+  $('#pvDropHint').classList.toggle('hidden', !L.design);
   if (html === frameHtml) return;
   frameHtml = html;
   const f = $('#pvFrame');
-  f.onload = () => {
-    try {
-      const d = f.contentDocument;
-      const fit = () => { f.style.height = Math.max(d.body.scrollHeight, d.documentElement.scrollHeight) + 'px'; };
-      new ResizeObserver(fit).observe(d.body);
-      d.querySelectorAll('img').forEach((im) => im.addEventListener('load', fit));
-      fit();
-    } catch (e) { console.error(e); }
-  };
+  f.onload = () => { try { wireEditor(f); } catch (e) { console.error(e); } };
   f.srcdoc = html;
 }
+
+function fitFrame() {
+  const f = $('#pvFrame'), wrap = $('#pvWrap');
+  let d; try { d = f.contentDocument; } catch { return; }
+  if (!d || !d.body) return;
+  const h = Math.max(d.body.scrollHeight, d.documentElement.scrollHeight);
+  f.style.height = h + 'px';
+  if (state.pvWidth === 'desktop') {
+    const k = wrap.clientWidth / 660;
+    f.style.transform = `scale(${k})`;
+    wrap.style.height = Math.ceil(h * k) + 'px';
+  } else { f.style.transform = ''; wrap.style.height = ''; }
+}
+function setPvWidth(w) {
+  state.pvWidth = w;
+  $$('#pvWidth button').forEach((b) => b.classList.toggle('on', b.dataset.w === w));
+  $('#pvWrap').classList.toggle('desktop', w === 'desktop');
+  setTimeout(fitFrame, 30);
+}
+$$('#pvWidth button').forEach((b) => b.addEventListener('click', () => setPvWidth(b.dataset.w)));
+new ResizeObserver(() => fitFrame()).observe($('#pvWrap'));
+
+// Dropping a file anywhere else must not make the window open it.
+['dragover', 'drop'].forEach((ev) => document.addEventListener(ev, (e) => { if (!e.target.closest || !e.target.closest('#pvWrap')) e.preventDefault(); }));
+
+function wireEditor(f) {
+  const d = f.contentDocument;
+  const fit = () => fitFrame();
+  new ResizeObserver(fit).observe(d.body);
+  d.querySelectorAll('img').forEach((im) => im.addEventListener('load', fit));
+  fit();
+
+  const slots = () => [...d.querySelectorAll('.rz-slot')];
+  const nearest = (y) => {
+    let best = null, bd = Infinity;
+    for (const s of slots()) { const r = s.getBoundingClientRect(); const dist = Math.abs(r.top + r.height / 2 - y); if (dist < bd) { bd = dist; best = s; } }
+    return best;
+  };
+  const clearHot = () => { d.body.classList.remove('rz-drag'); slots().forEach((s) => s.classList.remove('rz-hot')); };
+  d.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    if (!d.body.classList.contains('rz-drag')) { d.body.classList.add('rz-drag'); fit(); }
+    const hot = nearest(e.clientY);
+    slots().forEach((s) => s.classList.toggle('rz-hot', s === hot));
+    e.dataTransfer.dropEffect = e.dataTransfer.types.includes('text/rz-img') ? 'move' : 'copy';
+  });
+  d.addEventListener('dragleave', (e) => { if (!e.relatedTarget) { clearHot(); fit(); } });
+  d.addEventListener('drop', async (e) => {
+    e.preventDefault();
+    const hot = nearest(e.clientY);
+    clearHot();
+    const slot = hot ? Number(hot.dataset.slot) : 0;
+    const moving = e.dataTransfer.getData('text/rz-img');
+    if (moving) return updatePicture(moving, { slot });
+    const att = e.dataTransfer.getData('text/rz-attach');
+    if (att !== '') { const a = state.attachments[Number(att)]; if (a && a.dataUrl) addPicture(a.dataUrl, a.name, slot); return; }
+    const files = [...(e.dataTransfer.files || [])];
+    if (!files.length) return;
+    for (const file of files) {
+      if (!PIC_RE.test(file.type)) { alert(t('That file is not a picture.')); continue; }
+      addPicture(await shrinkPicture(file), file.name, slot);
+    }
+  });
+
+  d.querySelectorAll('.rz-img').forEach((el) => {
+    const id = el.dataset.id;
+    const box = el.querySelector('.rz-box');
+    box.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/rz-img', id); e.dataTransfer.effectAllowed = 'move'; });
+    box.addEventListener('click', (e) => {
+      const act = e.target.dataset && e.target.dataset.act;
+      e.stopPropagation();
+      if (!act) { if (state.selImg !== id) { state.selImg = id; renderPreview(); } return; }
+      if (act === 'del') { state.placed = state.placed.filter((p) => p.id !== id); state.selImg = null; saveLayout(); renderPreview(); renderSummary(); return; }
+      if (['left', 'center', 'right'].includes(act)) return updatePicture(id, { align: act });
+      updatePicture(id, { widthPct: { w33: 33, w50: 50, w100: 100 }[act] });
+    });
+    const handle = el.querySelector('.rz-handle');
+    handle.addEventListener('pointerdown', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      handle.setPointerCapture(e.pointerId);
+      const p = state.placed.find((x) => x.id === id);
+      const startX = e.clientX, startW = box.getBoundingClientRect().width, full = el.getBoundingClientRect().width;
+      const k = p.align === 'center' ? 2 : p.align === 'right' ? -1 : 1;
+      let pct = p.widthPct;
+      el.classList.add('rz-resizing');
+      const move = (ev) => {
+        pct = Math.max(10, Math.min(100, Math.round(((startW + (ev.clientX - startX) * k) / full) * 100 / 5) * 5));
+        box.style.width = pct + '%';
+        el.querySelector('.rz-pct').textContent = pct + ' %';
+      };
+      const up = () => {
+        handle.removeEventListener('pointermove', move); handle.removeEventListener('pointerup', up);
+        el.classList.remove('rz-resizing');
+        state.selImg = id; updatePicture(id, { widthPct: pct });
+      };
+      handle.addEventListener('pointermove', move); handle.addEventListener('pointerup', up);
+    });
+  });
+  d.addEventListener('click', () => { if (state.selImg) { state.selImg = null; renderPreview(); } });
+  d.addEventListener('keydown', (e) => {
+    if ((e.key === 'Delete' || e.key === 'Backspace') && state.selImg) {
+      state.placed = state.placed.filter((p) => p.id !== state.selImg); state.selImg = null; saveLayout(); renderPreview(); renderSummary();
+    }
+  });
+}
+
 function renderPreview() {
   const sel = selectedRows();
   const row = sel[state.pv] || {};
@@ -554,6 +705,9 @@ function plan() {
   if (sms && sel.length - nSms) warnings.push(t('Contacts without a valid phone number (skipped for SMS): %{n}', { n: sel.length - nSms }));
   const totalMb = state.attachments.reduce((a, f) => a + f.size, 0) / 1048576;
   if (email && totalMb > 10) warnings.push(t('Attachments total %{mb} MB. Many mail servers reject emails over 10–25 MB.', { mb: totalMb.toFixed(1) }));
+  const picMb = (placedBytes() + (email ? state.attachments.reduce((a, f) => a + (f.size || 0), 0) : 0)) / 1048576;
+  if (email && state.placed.length && state.settings.mailMode !== 'smtp' && picMb > 3.2)
+    warnings.push(t('Pictures in the email: %{n} (%{mb} MB). Microsoft 365 accepts up to 4 MB per email.', { n: state.placed.length, mb: picMb.toFixed(1) }));
   const secs = nEmail * state.settings.emailDelayMs / 1000 + nSms * state.settings.smsDelayMs / 1000;
   return { sel, email, sms, nEmail, nSms, smsSeg, problems, warnings, secs };
 }
@@ -586,7 +740,8 @@ function buildJob(rows, columns) {
   return {
     rows, columns,
     channels: { email: $('#chEmail').checked, sms: $('#chSms').checked },
-    email: { subject: $('#subject').value, body: $('#body').value, attachments: state.attachments.map((a) => a.path), events: eventsForEmail() },
+    email: { subject: $('#subject').value, body: $('#body').value, attachments: state.attachments.map((a) => a.path), events: eventsForEmail(),
+      placed: state.placed.map(({ id, name, dataUrl, slot, widthPct, align }) => ({ id, name, dataUrl, slot, widthPct, align })) },
     smsText: $('#smsText').value,
   };
 }
@@ -696,6 +851,8 @@ $('#btnExport').addEventListener('click', async () => {
   const d = state.settings.draft;
   $('#subject').value = d.subject; $('#body').value = d.body; $('#smsText').value = d.smsText;
   $('#chEmail').checked = d.channels.email; $('#chSms').checked = d.channels.sms;
+  state.placed = (await window.api.layoutGet()) || [];
+  setPvWidth('phone');
   setLang(state.settings.lang || 'sl', false);
   syncChannels();
   const cached = await window.api.eventsCached();

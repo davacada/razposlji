@@ -147,6 +147,13 @@ const SL = {
   '✓ Signed in. Emails will be sent from %{email}.': '✓ Prijavljeni. E-pošta bo poslana z naslova %{email}.',
   'Sign in with Microsoft 365 first (Settings).': 'Najprej se prijavite z Microsoft 365 (Nastavitve).',
 
+  // layout editor
+  'Phone': 'Telefon',
+  'Computer': 'Računalnik',
+  dropHint: 'Slike povlecite sem (iz mape ali iz prilog) in jih spustite med dele e-pošte. Kliknite sliko, da ji spremenite velikost, poravnavo ali jo odstranite. Vaše besedilo ostane nespremenjeno.',
+  'Pictures in the email: %{n} (%{mb} MB). Microsoft 365 accepts up to 4 MB per email.': 'Slike v e-pošti: %{n} (%{mb} MB). Microsoft 365 sprejme največ 4 MB na e-pošto.',
+  'That file is not a picture.': 'Ta datoteka ni slika.',
+
   // updates
   'Updates': 'Posodobitve',
   '↻ Check for updates': '↻ Preveri posodobitve',

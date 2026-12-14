@@ -102,12 +102,14 @@
       <div class="preview">
         <div class="pvhead">
           <b>Preview</b>
+          <div class="seg small" id="pvWidth" role="group"><button data-w="phone">Phone</button><button data-w="desktop">Computer</button></div>
           <div class="pvnav"><button id="pvPrev">‹</button><span id="pvWho">—</span><button id="pvNext">›</button></div>
         </div>
         <div class="pvmail" id="pvMail">
           <div class="pvmeta"><span>To</span><b id="pvTo" data-dynamic></b></div>
           <div class="pvmeta"><span>Subject</span><b id="pvSubject" data-dynamic></b></div>
-          <iframe id="pvFrame" class="pvframe" sandbox="allow-same-origin" title="Email preview"></iframe>
+          <div class="pvwrap" id="pvWrap"><iframe id="pvFrame" class="pvframe" sandbox="allow-same-origin allow-scripts" title="Email preview"></iframe></div>
+          <div class="pvdrop" id="pvDropHint" data-th="dropHint">Drag pictures here (from a folder or from the attachments) and drop them between the parts of the email. Click a picture to resize, align or remove it. Your text is not changed.</div>
           <div class="pvbody hidden" id="pvBody" data-dynamic></div>
           <div class="pvatt" id="pvAtt"></div>
         </div>

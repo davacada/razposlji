@@ -16,6 +16,8 @@ contextBridge.exposeInMainWorld('api', {
   updateInstall: (asset) => ipcRenderer.invoke('update:install', asset),
   updatePage: (url) => ipcRenderer.invoke('update:page', url),
   onUpdateProgress: (fn) => ipcRenderer.on('update:progress', (_e, p) => fn(p)),
+  layoutGet: () => ipcRenderer.invoke('layout:get'),
+  layoutSet: (l) => ipcRenderer.invoke('layout:set', l),
   testSmtp: (smtp) => ipcRenderer.invoke('test:smtp', smtp),
   testPhone: (sms) => ipcRenderer.invoke('test:phone', sms),
   start: (job) => ipcRenderer.invoke('campaign:start', job),
