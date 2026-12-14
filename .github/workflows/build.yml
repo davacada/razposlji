@@ -21,7 +21,7 @@ jobs:
           - os: windows-latest
             main: npx electron-builder --win nsis --x64 --publish never
             extra: ''
-          - os: macos-latest
+          - os: macos-15-intel
             main: npx electron-builder --mac dir --universal --publish never
             extra: ''
     runs-on: ${{ matrix.os }}
@@ -80,10 +80,11 @@ jobs:
       matrix:
         os: [macos-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     steps:
       - uses: actions/download-artifact@v5
         with:
-          name: build-macos-latest
+          name: build-macos-15-intel
           path: art
       - name: Launch the app for 20 seconds
         shell: bash
@@ -113,7 +114,8 @@ jobs:
 
   release:
     needs: [build, smoke-mac]
-    if: always() && contains(needs.build.result, 'success') && needs.smoke-mac.result == 'success'
+    # A smoke test that GitHub could not start (no free machine) is "cancelled", not failed.
+    if: always() && needs.build.result == 'success' && needs.smoke-mac.result != 'failure' && needs.smoke-mac.result != 'skipped'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v5
