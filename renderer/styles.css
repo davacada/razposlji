@@ -298,3 +298,19 @@ tr.off td { color: #b8a993; }
 .bgrow small { color: var(--muted); font-size: 11.5px; }
 .bgrow button { padding: 4px 10px; font-size: 12px; }
 .bgctl .seg { align-self: flex-start; }
+
+/* section design panel */
+.bgtop small { color: var(--muted); font-size: 11.5px; }
+.sectabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; }
+.sectabs button { padding: 4px 11px; font-size: 12.5px; border-radius: 999px; }
+.sectabs button.on { background: var(--navy); border-color: var(--navy); color: #fff; }
+.secrow { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; gap: 8px; align-items: center; margin: 8px 0; font-size: 12.5px; color: var(--muted); }
+.secrow.top { align-items: start; grid-template-columns: 58px minmax(0, 1fr); }
+.swatches { display: flex; flex-wrap: wrap; gap: 5px; }
+.sw { width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 1px solid rgba(0,0,0,.18); }
+.sw.on { box-shadow: 0 0 0 2px var(--cream), 0 0 0 4px var(--terra); }
+#secColor { width: 34px; height: 26px; padding: 0; border: 1px solid #cdbba2; border-radius: 4px; background: none; }
+#secBody.dim { opacity: .45; pointer-events: none; }
+#secSameRow, #secLogoRow { font-size: 12.5px; margin: 2px 0 6px; }
+.bgedit { grid-template-columns: 64px minmax(0, 1fr); }
+.bgedit img { width: 64px; height: 64px; }

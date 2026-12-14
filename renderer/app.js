@@ -473,29 +473,35 @@ function renderAttachments() {
 function highlight(filled) {
   return esc(filled).replace(/\{([^{}]+)\}/g, '<mark class="missing">{$1}</mark>');
 }
-// ---------- email preview with background editor ----------
-// Pictures dropped on the preview become the email's background: "card" (behind the text) or
-// "outer" (around the email). The text is never touched. Each background is cropped/zoomed and
-// faded in the app ("baked"), so every email program gets the same, readable result.
+// ---------- email design by sections ----------
+// Each section (header, text, events, footer, around the email) can get its own colour and/or
+// background picture. The text is never touched; its shade (dark/light) follows the background.
 let frameHtml = '';
 const EDITOR_CSS = `
-[data-rz]{outline:3px dashed transparent;outline-offset:-3px;transition:outline-color .1s}
+[data-rz]{outline:3px dashed transparent;outline-offset:-3px;transition:outline-color .1s;cursor:pointer}
+[data-rz].rz-on{outline-color:rgba(50,90,139,.55)}
 body.rz-drag [data-rz].rz-hot{outline-color:#c87c59}
-[data-rz].rz-pan{cursor:grab}
-[data-rz].rz-pan:active{cursor:grabbing}
-body.rz-drag [data-rz].rz-hot::after{content:attr(data-label)}`;
-const BASE = { card: '#fbf7f1', outer: '#e6d8c5' };
-const DEF = { card: { mode: 'cover', zoom: 1, fx: 0.5, fy: 0.5, fade: 0.65, tile: 220 }, outer: { mode: 'cover', zoom: 1, fx: 0.5, fy: 0.5, fade: 0.15, tile: 220 } };
-state.bg = { card: null, outer: null }; state.bgTab = 'card'; state.pvWidth = 'phone';
+[data-rz].rz-pan{cursor:grab}`;
+const SECTIONS = ['header', 'body', 'events', 'footer', 'outer'];
+const SWATCHES = ['#fbf7f1', '#ffffff', '#e6d8c5', '#929e83', '#c87c59', '#c4a66a', '#91a9c9', '#325a8b', '#8c5e65', '#2b2622'];
+const DEF_IMG = { mode: 'cover', zoom: 1, fx: 0.5, fy: 0.5, tile: 220 };
+const DEF_FADE = { header: 0, body: 0.65, events: 0.65, footer: 0.35, outer: 0.15 };
+state.sec = { header: { logo: true }, body: {}, events: { same: true }, footer: {}, outer: {} };
+state.secTab = 'body'; state.pvWidth = 'phone';
 const PIC_RE = /^image\/(png|jpe?g|gif|webp)$/i;
 const imgCache = new Map();
+const hex = (r, g, b) => '#' + [r, g, b].map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
+const lum = (h) => { const n = parseInt(h.slice(1), 16); const f = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(n >> 16) + 0.7152 * f((n >> 8) & 255) + 0.0722 * f(n & 255); };
+const isDark = (h) => lum(h) < 0.32;
+const baseColor = (name) => state.sec[name].color || (name === 'header' ? '#fbf7f1' : EmailTpl.DEFAULT_COLOR[name]);
+
 let layoutTimer;
 function saveLayout() {
   clearTimeout(layoutTimer);
   layoutTimer = setTimeout(() => {
     const keep = {};
-    for (const a of ['card', 'outer']) if (state.bg[a]) { const { baked, color, ...rest } = state.bg[a]; keep[a] = rest; }
-    window.api.layoutSet({ bg: keep });
+    for (const n of SECTIONS) { const { baked, avg, ...rest } = state.sec[n]; keep[n] = rest; }
+    window.api.layoutSet({ sections: keep });
   }, 400);
 }
 function loadImg(src) {
@@ -512,94 +518,161 @@ async function fileToDataUrl(blob) {
   const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(bmp, 0, 0, c.width, c.height);
   return c.toDataURL('image/jpeg', 0.9);
 }
-const hex = (r, g, b) => '#' + [r, g, b].map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
-// Crop/zoom around the focal point (cover) or scale (tile), then fade towards the base colour.
-async function bake(area, quick) {
-  const b = state.bg[area];
-  if (!b) return;
-  const im = await loadImg(b.orig);
+// Part of the picture to use: zoomed around the focal point; for a fixed shape (aspect) cropped to it.
+function cropRect(im, b, aspect) {
   const iw = im.naturalWidth, ih = im.naturalHeight;
-  let sx = 0, sy = 0, sw = iw, sh = ih;
-  if (b.mode === 'cover') {
-    sw = iw / b.zoom; sh = ih / b.zoom;
-    sx = Math.max(0, Math.min(iw - sw, b.fx * iw - sw / 2));
-    sy = Math.max(0, Math.min(ih - sh, b.fy * ih - sh / 2));
-  }
-  const maxW = quick ? 600 : (b.mode === 'tile' ? Math.min(800, b.tile * 2) : 1200);
-  const k = Math.min(1, maxW / sw);
-  const c = document.createElement('canvas');
-  c.width = Math.max(1, Math.round(sw * k)); c.height = Math.max(1, Math.round(sh * k));
-  const g = c.getContext('2d');
-  g.drawImage(im, sx, sy, sw, sh, 0, 0, c.width, c.height);
-  if (b.fade > 0) { g.globalAlpha = b.fade; g.fillStyle = BASE[area]; g.fillRect(0, 0, c.width, c.height); g.globalAlpha = 1; }
+  let w = iw, h = ih;
+  if (aspect) { if (iw / ih > aspect) w = ih * aspect; else h = iw / aspect; }
+  w /= b.zoom; h /= b.zoom;
+  return { x: Math.max(0, Math.min(iw - w, b.fx * iw - w / 2)), y: Math.max(0, Math.min(ih - h, b.fy * ih - h / 2)), w, h };
+}
+function average(c) {
   const t = document.createElement('canvas'); t.width = 1; t.height = 1;
-  const tg = t.getContext('2d'); tg.drawImage(c, 0, 0, 1, 1);
-  const [r, gg, bl] = tg.getImageData(0, 0, 1, 1).data;
-  b.color = hex(r, gg, bl);
-  b.baked = c.toDataURL('image/jpeg', quick ? 0.7 : 0.84);
+  const g = t.getContext('2d'); g.drawImage(c, 0, 0, 1, 1);
+  const [r, gg, b] = g.getImageData(0, 0, 1, 1).data; return hex(r, gg, b);
 }
-async function setBackground(area, dataUrl, name) {
-  state.bg[area] = { ...DEF[area], orig: dataUrl, name };
-  state.bgTab = area;
-  await bake(area);
-  saveLayout(); renderBgPanel(); renderPreview(); renderSummary();
+async function bake(name, quick) {
+  const s = state.sec[name];
+  if (name === 'header') return bakeHeader(quick);
+  if (!s.img) { s.baked = ''; s.avg = ''; return; }
+  const b = s.img;
+  const im = await loadImg(b.orig);
+  const r = b.mode === 'cover' ? cropRect(im, b) : { x: 0, y: 0, w: im.naturalWidth, h: im.naturalHeight };
+  const maxW = quick ? 600 : (b.mode === 'tile' ? Math.min(800, b.tile * 2) : 1200);
+  const k = Math.min(1, maxW / r.w);
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(r.w * k)); c.height = Math.max(1, Math.round(r.h * k));
+  const g = c.getContext('2d');
+  g.drawImage(im, r.x, r.y, r.w, r.h, 0, 0, c.width, c.height);
+  if (b.fade > 0) { g.globalAlpha = b.fade; g.fillStyle = baseColor(name); g.fillRect(0, 0, c.width, c.height); g.globalAlpha = 1; }
+  s.avg = average(c);
+  s.baked = c.toDataURL('image/jpeg', quick ? 0.7 : 0.84);
 }
-async function changeBg(area, patch, quick) {
-  const b = state.bg[area];
-  if (!b) return;
-  Object.assign(b, patch);
-  await bake(area, quick);
-  if (quick) return liveBg(area);
-  saveLayout(); renderBgPanel(); renderPreview();
+// The header is a picture (works in every email program): colour and/or picture, with the IKC logo panel.
+async function bakeHeader(quick) {
+  const s = state.sec.header;
+  if (!s.color && !s.img && s.logo !== false) { s.baked = ''; return; }
+  const W = quick ? 600 : 1200, H = W * 320 / 1200, panel = s.logo !== false ? W * 420 / 1200 : 0;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  g.fillStyle = baseColor('header'); g.fillRect(0, 0, W, H);
+  if (s.img) {
+    const im = await loadImg(s.img.orig);
+    const r = cropRect(im, s.img, (W - panel) / H);
+    g.drawImage(im, r.x, r.y, r.w, r.h, panel, 0, W - panel, H);
+    if (s.img.fade > 0) { g.globalAlpha = s.img.fade; g.fillStyle = baseColor('header'); g.fillRect(panel, 0, W - panel, H); g.globalAlpha = 1; }
+  }
+  if (panel) {
+    g.fillStyle = '#fbf7f1'; g.fillRect(0, 0, panel, H);
+    const logo = await loadImg('ikc-logo.png');
+    const lh = H * 230 / 320, lw = logo.naturalWidth * lh / logo.naturalHeight;
+    g.drawImage(logo, (panel - lw) / 2, (H - lh) / 2, lw, lh);
+  }
+  s.baked = c.toDataURL('image/jpeg', quick ? 0.75 : 0.9);
 }
-function bgForEmail() {
-  const out = {};
-  for (const a of ['card', 'outer']) { const b = state.bg[a]; if (b && b.baked) out[a] = { src: b.baked, mode: b.mode, tile: b.tile, color: b.color }; }
-  return out;
+// What a section looks like in the email (events can simply follow the text section).
+function sectionSpec(name) {
+  const s = state.sec[name];
+  if (name === 'events' && s.same) return sectionSpec('body');
+  const color = s.img && s.avg ? s.avg : baseColor(name);
+  const spec = { color, dark: isDark(color) };
+  if (s.img && s.baked) Object.assign(spec, { src: s.baked, mode: s.img.mode, tile: s.img.tile });
+  return spec;
 }
-// Update the background inside the preview without reloading it (while dragging or sliding).
-function liveBg(area) {
+function sectionsForEmail() { const o = {}; for (const n of ['outer', 'body', 'events', 'footer']) o[n] = sectionSpec(n); return o; }
+function headerForEmail() { return state.sec.header.baked || ''; }
+async function editSection(name, patch, quick) {
+  const s = state.sec[name];
+  if (name === 'events' && s.same && !('same' in patch)) {
+    // start the events section from the text section's look
+    const b = state.sec.body;
+    Object.assign(s, { color: b.color, img: b.img ? { ...b.img } : undefined });
+    s.same = false;
+  }
+  Object.assign(s, patch);
+  if (patch.img === null) delete s.img;
+  await bake(name, quick);
+  if (quick) return liveSection(name);
+  if (name === 'body' && state.sec.events.same) await bake('events');
+  saveLayout(); renderSecPanel(); renderPreview(); renderSummary();
+}
+async function setSectionPicture(name, dataUrl, fileName) {
+  state.secTab = name;
+  await editSection(name, { img: { ...DEF_IMG, fade: DEF_FADE[name], orig: dataUrl, name: fileName } });
+}
+// Update a section inside the preview without reloading it (while dragging or sliding).
+function liveSection(name) {
   let d; try { d = $('#pvFrame').contentDocument; } catch { return; }
-  const el = d && d.querySelector(`[data-rz="${area}"]`);
-  const b = state.bg[area];
-  if (!el || !b) return;
-  el.style.backgroundImage = `url('${b.baked}')`;
-  if (b.mode === 'tile') el.style.backgroundSize = `${b.tile}px auto`;
-  el.setAttribute('bgcolor', b.color);
+  if (!d) return;
+  if (name === 'header') { const im = d.querySelector('[data-rz="header"] img'); if (im && state.sec.header.baked) im.src = state.sec.header.baked; return; }
+  const spec = sectionSpec(name);
+  d.querySelectorAll(`[data-rz="${name}"]`).forEach((el) => {
+    if (spec.src) el.style.backgroundImage = `url('${spec.src}')`;
+    if (spec.mode === 'tile') el.style.backgroundSize = `${spec.tile}px auto`;
+    el.setAttribute('bgcolor', spec.color);
+  });
 }
 
-function renderBgPanel() {
-  $$('#bgTabs button').forEach((x) => x.classList.toggle('on', x.dataset.a === state.bgTab));
-  const b = state.bg[state.bgTab];
-  $('#bgEmpty').classList.toggle('hidden', !!b);
-  $('#bgEdit').classList.toggle('hidden', !b);
-  if (!b) return;
-  $('#bgThumb').src = b.baked || b.orig;
-  $$('#bgMode button').forEach((x) => x.classList.toggle('on', x.dataset.m === b.mode));
-  $('#bgZoomRow').classList.toggle('hidden', b.mode !== 'cover');
-  $('#bgTileRow').classList.toggle('hidden', b.mode !== 'tile');
-  $('#bgZoom').value = Math.round(b.zoom * 100); $('#bgZoomVal').textContent = Math.round(b.zoom * 100) + ' %';
-  $('#bgTile').value = b.tile; $('#bgTileVal').textContent = b.tile + ' px';
-  $('#bgFade').value = Math.round(b.fade * 100); $('#bgFadeVal').textContent = Math.round(b.fade * 100) + ' %';
+const SEC_LABEL = { header: 'Header', body: 'Text', events: 'Events', footer: 'Footer', outer: 'Around' };
+function renderSecPanel() {
+  const n = state.secTab, s = state.sec[n];
+  $('#secTabs').innerHTML = SECTIONS.map((k) => `<button data-s="${k}" class="${k === n ? 'on' : ''}">${esc(t(SEC_LABEL[k]))}</button>`).join('');
+  $$('#secTabs button').forEach((b) => b.addEventListener('click', () => { state.secTab = b.dataset.s; renderSecPanel(); markSection(); }));
+  const same = n === 'events' && s.same;
+  $('#secSameRow').classList.toggle('hidden', n !== 'events');
+  $('#secSame').checked = !!same;
+  $('#secLogoRow').classList.toggle('hidden', n !== 'header');
+  $('#secLogo').checked = s.logo !== false;
+  $('#secBody').classList.toggle('dim', same);
+  const cur = (s.color || '').toLowerCase();
+  $('#secSwatches').innerHTML = SWATCHES.map((c) => `<button class="sw${c === cur ? ' on' : ''}" data-c="${c}" style="background:${c}" title="${c}"></button>`).join('');
+  $$('#secSwatches .sw').forEach((b) => b.addEventListener('click', () => editSection(n, { color: b.dataset.c })));
+  $('#secColor').value = s.color || baseColor(n);
+  const img = s.img;
+  $('#bgEmpty').classList.toggle('hidden', !!img);
+  $('#bgEdit').classList.toggle('hidden', !img);
+  $('#bgModeWrap').classList.toggle('hidden', n === 'header');
+  if (!img) return;
+  $('#bgThumb').src = (n === 'header' ? s.baked : s.baked) || img.orig;
+  $$('#bgMode button').forEach((x) => x.classList.toggle('on', x.dataset.m === img.mode));
+  $('#bgZoomRow').classList.toggle('hidden', img.mode !== 'cover');
+  $('#bgTileRow').classList.toggle('hidden', img.mode !== 'tile');
+  renderSecValues();
 }
-$$('#bgTabs button').forEach((x) => x.addEventListener('click', () => { state.bgTab = x.dataset.a; renderBgPanel(); }));
-$$('#bgMode button').forEach((x) => x.addEventListener('click', () => changeBg(state.bgTab, { mode: x.dataset.m })));
+function renderSecValues() {
+  const img = state.sec[state.secTab].img; if (!img) return;
+  $('#bgZoom').value = Math.round(img.zoom * 100); $('#bgZoomVal').textContent = Math.round(img.zoom * 100) + ' %';
+  $('#bgTile').value = img.tile; $('#bgTileVal').textContent = img.tile + ' px';
+  $('#bgFade').value = Math.round(img.fade * 100); $('#bgFadeVal').textContent = Math.round(img.fade * 100) + ' %';
+}
+function markSection() {
+  let d; try { d = $('#pvFrame').contentDocument; } catch { return; }
+  if (!d) return;
+  d.querySelectorAll('[data-rz]').forEach((el) => el.classList.toggle('rz-on', el.dataset.rz === state.secTab));
+}
+const imgPatch = (p) => ({ img: { ...state.sec[state.secTab].img, ...p } });
+$('#secSame').addEventListener('change', (e) => editSection('events', { same: e.target.checked }));
+$('#secLogo').addEventListener('change', (e) => editSection('header', { logo: e.target.checked }));
+$('#secColor').addEventListener('input', (e) => editSection(state.secTab, { color: e.target.value }, true));
+$('#secColor').addEventListener('change', (e) => editSection(state.secTab, { color: e.target.value }));
+$('#secReset').addEventListener('click', () => {
+  const n = state.secTab;
+  state.sec[n] = n === 'header' ? { logo: true } : n === 'events' ? { same: true } : {};
+  bake(n).then(() => { saveLayout(); renderSecPanel(); renderPreview(); renderSummary(); });
+});
+$$('#bgMode button').forEach((x) => x.addEventListener('click', () => editSection(state.secTab, imgPatch({ mode: x.dataset.m }))));
 const slider = (id, key, f) => {
-  $(id).addEventListener('input', (e) => changeBg(state.bgTab, { [key]: f(+e.target.value) }, true).then(renderBgPanelValues));
-  $(id).addEventListener('change', (e) => changeBg(state.bgTab, { [key]: f(+e.target.value) }));
+  $(id).addEventListener('input', (e) => editSection(state.secTab, imgPatch({ [key]: f(+e.target.value) }), true).then(renderSecValues));
+  $(id).addEventListener('change', (e) => editSection(state.secTab, imgPatch({ [key]: f(+e.target.value) })));
 };
-function renderBgPanelValues() {
-  const b = state.bg[state.bgTab]; if (!b) return;
-  $('#bgZoomVal').textContent = Math.round(b.zoom * 100) + ' %'; $('#bgTileVal').textContent = b.tile + ' px'; $('#bgFadeVal').textContent = Math.round(b.fade * 100) + ' %';
-}
 slider('#bgZoom', 'zoom', (v) => v / 100);
 slider('#bgTile', 'tile', (v) => v);
 slider('#bgFade', 'fade', (v) => v / 100);
-$('#bgRemove').addEventListener('click', () => { state.bg[state.bgTab] = null; saveLayout(); renderBgPanel(); renderPreview(); renderSummary(); });
+$('#bgRemove').addEventListener('click', () => editSection(state.secTab, { img: null }));
 $('#bgPick').addEventListener('click', () => $('#bgFile').click());
 $('#bgFile').addEventListener('change', async (e) => {
   const f = e.target.files[0]; e.target.value = '';
-  if (f && PIC_RE.test(f.type)) setBackground(state.bgTab, await fileToDataUrl(f), f.name);
+  if (f && PIC_RE.test(f.type)) setSectionPicture(state.secTab, await fileToDataUrl(f), f.name);
 });
 
 function renderEmailFrame(subject, body, row) {
@@ -608,11 +681,11 @@ function renderEmailFrame(subject, body, row) {
   const others = state.attachments.filter((a) => !inline.includes(a));
   const html = EmailTpl.render({
     design: L.design, subject: subject || t('(no subject)'), text: body || t('Your email text will appear here.'),
-    headerSrc: 'email-header.png', images: inline.map((a) => ({ src: a.dataUrl, alt: a.name })),
+    headerSrc: headerForEmail() || 'email-header.png', images: inline.map((a) => ({ src: a.dataUrl, alt: a.name })),
     footer: Tpl.fill(L.footer || '', row), optOut: L.optOut, buttonWord: L.buttonWord,
     events: eventsForEmail().map((e) => ({ ...e, imageSrc: L.design ? e.imageData : '' })),
     eventsTitle: L.eventsTitle, eventsLink: L.eventsLinkText,
-    bg: bgForEmail(), editor: true, editorCss: EDITOR_CSS,
+    sections: sectionsForEmail(), editor: true, editorCss: EDITOR_CSS,
   });
   $('#pvAtt').textContent = others.length ? '📎 ' + others.map((a) => a.name).join(', ') : '';
   $('#bgPanel').classList.toggle('hidden', !L.design);
@@ -654,14 +727,15 @@ function wireEditor(f) {
   new ResizeObserver(fit).observe(d.body);
   d.querySelectorAll('img').forEach((im) => im.addEventListener('load', fit));
   fit();
+  markSection();
   const areaAt = (el) => { const a = el && el.closest && el.closest('[data-rz]'); return a ? a.dataset.rz : 'outer'; };
-  const labels = { card: t('Behind the text'), outer: t('Around the email') };
   d.querySelectorAll('[data-rz]').forEach((el) => {
-    el.dataset.label = labels[el.dataset.rz];
-    el.classList.toggle('rz-pan', !!(state.bg[el.dataset.rz] && state.bg[el.dataset.rz].mode === 'cover'));
+    const s = state.sec[el.dataset.rz];
+    const real = el.dataset.rz === 'events' && s.same ? state.sec.body : s;
+    el.classList.toggle('rz-pan', !!(real.img && real.img.mode === 'cover'));
   });
 
-  // drop a picture -> background of the area under the pointer
+  // drop a picture -> background of the section under the pointer
   const clear = () => { d.body.classList.remove('rz-drag'); d.querySelectorAll('.rz-hot').forEach((x) => x.classList.remove('rz-hot')); };
   d.addEventListener('dragover', (e) => {
     e.preventDefault();
@@ -676,43 +750,49 @@ function wireEditor(f) {
     const area = areaAt(e.target);
     clear();
     const att = e.dataTransfer.getData('text/rz-attach');
-    if (att !== '') { const a = state.attachments[Number(att)]; if (a && a.dataUrl) setBackground(area, a.dataUrl, a.name); return; }
+    if (att !== '') { const a = state.attachments[Number(att)]; if (a && a.dataUrl) setSectionPicture(area, a.dataUrl, a.name); return; }
     const file = [...(e.dataTransfer.files || [])][0];
     if (!file) return;
     if (!PIC_RE.test(file.type)) { alert(t('That file is not a picture.')); return; }
-    setBackground(area, await fileToDataUrl(file), file.name);
+    setSectionPicture(area, await fileToDataUrl(file), file.name);
   });
 
-  // drag on a background to move it; pinch / Ctrl + scroll to zoom
+  // click a section to edit it; drag on its picture to move it; pinch / Ctrl + scroll to zoom
   d.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
     const area = areaAt(e.target);
-    if (state.bgTab !== area) { state.bgTab = area; renderBgPanel(); }
-    const b = state.bg[area];
+    if (state.secTab !== area) { state.secTab = area; renderSecPanel(); markSection(); }
+    let s = state.sec[area];
+    if (area === 'events' && s.same) return;
+    const b = s.img;
     if (!b || b.mode !== 'cover') return;
-    const el = d.querySelector(`[data-rz="${area}"]`);
+    e.preventDefault();
+    const el = e.target.closest('[data-rz]') || d.body;
     const r = el.getBoundingClientRect();
     const sx = e.clientX, sy = e.clientY, fx0 = b.fx, fy0 = b.fy;
     let busy = false, last = null;
     const move = (ev) => {
       last = { fx: Math.max(0, Math.min(1, fx0 - (ev.clientX - sx) / (r.width * b.zoom))), fy: Math.max(0, Math.min(1, fy0 - (ev.clientY - sy) / (r.height * b.zoom))) };
       if (busy) return; busy = true;
-      changeBg(area, last, true).then(() => { busy = false; });
+      editSection(area, { img: { ...b, ...last } }, true).then(() => { busy = false; });
     };
     const up = () => {
       d.removeEventListener('pointermove', move); d.removeEventListener('pointerup', up);
-      if (last) changeBg(area, last);
+      if (last) editSection(area, { img: { ...state.sec[area].img, ...last } });
     };
     d.addEventListener('pointermove', move); d.addEventListener('pointerup', up);
   });
   d.addEventListener('wheel', (e) => {
     if (!e.ctrlKey && !e.metaKey) return;
-    const area = areaAt(e.target); const b = state.bg[area];
-    if (!b || b.mode !== 'cover') return;
+    const area = areaAt(e.target); const s = state.sec[area]; const b = s.img;
+    if (!b || b.mode !== 'cover' || (area === 'events' && s.same)) return;
     e.preventDefault();
     const z = Math.max(1, Math.min(4, b.zoom * Math.exp(-e.deltaY / 300)));
-    state.bgTab = area;
-    changeBg(area, { zoom: z }, true).then(() => { renderBgPanel(); clearTimeout(wireEditor.zt); wireEditor.zt = setTimeout(() => changeBg(area, {}), 250); });
+    state.secTab = area;
+    editSection(area, { img: { ...b, zoom: z } }, true).then(() => {
+      renderSecValues(); clearTimeout(wireEditor.zt);
+      wireEditor.zt = setTimeout(() => editSection(area, { img: { ...state.sec[area].img } }), 250);
+    });
   }, { passive: false });
 }
 
@@ -771,10 +851,10 @@ function plan() {
   if (sms && sel.length - nSms) warnings.push(t('Contacts without a valid phone number (skipped for SMS): %{n}', { n: sel.length - nSms }));
   const totalMb = state.attachments.reduce((a, f) => a + f.size, 0) / 1048576;
   if (email && totalMb > 10) warnings.push(t('Attachments total %{mb} MB. Many mail servers reject emails over 10–25 MB.', { mb: totalMb.toFixed(1) }));
-  const bgBytes = Object.values(bgForEmail()).reduce((a, b) => a + b.src.length * 0.75, 0);
+  const bgBytes = Object.values(sectionsForEmail()).reduce((a, b) => a + (b.src ? b.src.length * 0.75 : 0), 0) + headerForEmail().length * 0.75;
   const picMb = (bgBytes + (email ? state.attachments.reduce((a, f) => a + (f.size || 0), 0) : 0)) / 1048576;
   if (email && state.settings.mailMode !== 'smtp' && picMb > 3.2)
-    warnings.push(t('Pictures in the email: %{n} (%{mb} MB). Microsoft 365 accepts up to 4 MB per email.', { n: Object.keys(bgForEmail()).length + state.attachments.length, mb: picMb.toFixed(1) }));
+    warnings.push(t('Pictures in the email: %{n} (%{mb} MB). Microsoft 365 accepts up to 4 MB per email.', { n: Object.values(sectionsForEmail()).filter((x) => x.src).length + state.attachments.length, mb: picMb.toFixed(1) }));
   const secs = nEmail * state.settings.emailDelayMs / 1000 + nSms * state.settings.smsDelayMs / 1000;
   return { sel, email, sms, nEmail, nSms, smsSeg, problems, warnings, secs };
 }
@@ -808,7 +888,7 @@ function buildJob(rows, columns) {
     rows, columns,
     channels: { email: $('#chEmail').checked, sms: $('#chSms').checked },
     email: { subject: $('#subject').value, body: $('#body').value, attachments: state.attachments.map((a) => a.path), events: eventsForEmail(),
-      bg: bgForEmail() },
+      sections: sectionsForEmail(), headerData: headerForEmail() || null },
     smsText: $('#smsText').value,
   };
 }
@@ -919,9 +999,14 @@ $('#btnExport').addEventListener('click', async () => {
   $('#subject').value = d.subject; $('#body').value = d.body; $('#smsText').value = d.smsText;
   $('#chEmail').checked = d.channels.email; $('#chSms').checked = d.channels.sms;
   const lay = await window.api.layoutGet();
-  if (lay && lay.bg) for (const a of ['card', 'outer']) if (lay.bg[a] && lay.bg[a].orig) { state.bg[a] = lay.bg[a]; await bake(a); }
+  if (lay && lay.sections) for (const n of SECTIONS) { if (lay.sections[n]) state.sec[n] = lay.sections[n]; }
+  else if (lay && lay.bg) { // earlier version: one background behind the text and one around the email
+    if (lay.bg.card) state.sec.body.img = lay.bg.card;
+    if (lay.bg.outer) state.sec.outer.img = lay.bg.outer;
+  }
+  for (const n of SECTIONS) await bake(n);
   setPvWidth('phone');
-  renderBgPanel();
+  renderSecPanel();
   setLang(state.settings.lang || 'sl', false);
   syncChannels();
   const cached = await window.api.eventsCached();

@@ -57,13 +57,17 @@ The first time you open the unsigned Mac app: right-click it → **Open** → **
 Every push to `main` builds a Windows installer and a Mac `.dmg` and publishes them at
 `https://github.com/<owner>/<repo>/releases/latest`. That link always gives the newest version.
 
-## Email background
-Drag a picture onto the email preview: drop it on the email for a background **behind the text**, or on the edge for a background **around the email**. Then, under *Ozadje*:
-- **Zapolni** (fill) covers the area; set **Povečava** (zoom) and drag on the preview to choose which part shows (pinch or Ctrl + scroll also zooms).
-- **Vzorec** (pattern) repeats the picture; set the pattern size.
-- **Bledenje** (fade) lightens the picture so the text stays readable.
+## Email design by sections
+Under the preview, **Oblikovanje** lets you design each part of the email separately: **Glava** (header), **Besedilo** (title and text), **Dogodki** (events), **Noga** (footer) and **Okoli** (around the email). Click a part in the preview to select it, or drop a picture straight onto it.
 
-The text is never changed. The background is cropped and faded in the app and sent as an embedded image. Every part gets a matching background colour, so programs that don't show background pictures (some Gmail apps, older Outlook for Windows) still look right; old Outlook gets VML code. Settings are saved in layout.json.
+For each part:
+- **Barva** (colour): pick a Kino colour or any colour of your own. The text in that part automatically turns light on dark colours and dark on light ones.
+- **Slika** (picture): **Zapolni** (fill) with **Povečava** (zoom); drag on the preview to choose which part shows. **Vzorec** (pattern) repeats it. **Bledenje** (fade) keeps the text readable.
+- **Dogodki** follows the text's look until you change it (*Enako kot besedilo*).
+- **Glava** becomes one picture, with or without the IKC logo panel, so it looks the same in every email program.
+- **Ponastavi ta del** (reset this part) returns it to the default.
+
+The text is never changed. Pictures are cropped and faded in the app and sent embedded. Each part also gets a matching background colour, so programs that don't show background pictures (some Gmail apps, older Outlook for Windows) still look right; old Outlook gets VML code. The design is saved in layout.json.
 
 ## Upcoming events
 On the Message page, **Upcoming events** loads the event list from https://www.knjiznica-sentjur.si/ikc/dogodki/ (automatically when the app starts if the list is more than 6 hours old, or with **Update**). Tick the events to include. By default, the next 30 days are ticked and cancelled events are left out. Each event appears in the email with its picture, date and time, venue, price and a link to its page. They go below your text, or wherever you write `{Dogodki}` on its own line.
