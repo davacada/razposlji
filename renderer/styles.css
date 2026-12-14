@@ -282,3 +282,19 @@ tr.off td { color: #b8a993; }
 .pvwrap.desktop .pvframe { width: 660px; transform-origin: 0 0; }
 .pvdrop { font-size: 12px; color: var(--muted); padding: 8px 12px; border-top: 1px dashed #c4a66a; background: #f6efe3; line-height: 1.45; }
 .attach li.img { cursor: grab; }
+
+/* background editor */
+.bgpanel { border-top: 1px solid var(--line); padding: 12px 2px 2px; margin-top: 10px; }
+.bgtop { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.bgempty p { font-size: 12.5px; color: var(--muted); margin: 0 0 8px; line-height: 1.45; }
+.bgedit { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 12px; align-items: start; }
+.bgedit img { width: 76px; height: 76px; object-fit: cover; border: 1px solid var(--line); }
+.bgctl { display: flex; flex-direction: column; gap: 6px; }
+.rng { display: grid; grid-template-columns: minmax(0, 1fr) 54px; gap: 2px 8px; margin: 0; font-size: 12px; }
+.rng span { grid-column: 1 / -1; }
+.rng input { width: 100%; accent-color: var(--terra); padding: 0; border: 0; background: none; }
+.rng em { font-style: normal; font-size: 12px; color: var(--ink); text-align: right; }
+.bgrow { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.bgrow small { color: var(--muted); font-size: 11.5px; }
+.bgrow button { padding: 4px 10px; font-size: 12px; }
+.bgctl .seg { align-self: flex-start; }

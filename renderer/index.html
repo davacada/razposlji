@@ -109,7 +109,25 @@
           <div class="pvmeta"><span>To</span><b id="pvTo" data-dynamic></b></div>
           <div class="pvmeta"><span>Subject</span><b id="pvSubject" data-dynamic></b></div>
           <div class="pvwrap" id="pvWrap"><iframe id="pvFrame" class="pvframe" sandbox="allow-same-origin allow-scripts" title="Email preview"></iframe></div>
-          <div class="pvdrop" id="pvDropHint" data-th="dropHint">Drag pictures here (from a folder or from the attachments) and drop them between the parts of the email. Click a picture to resize, align or remove it. Your text is not changed.</div>
+          <div class="bgpanel" id="bgPanel">
+            <div class="bgtop"><b>Background</b>
+              <div class="seg small" id="bgTabs" role="group"><button data-a="card">Behind the text</button><button data-a="outer">Around the email</button></div>
+            </div>
+            <div id="bgEmpty" class="bgempty">
+              <p data-th="bgHint">Drag a picture onto the preview: drop it on the email for a background behind the text, or on the edge for a background around the email. Your text stays exactly the same.</p>
+              <button id="bgPick">Choose a picture…</button><input type="file" id="bgFile" accept="image/*" hidden>
+            </div>
+            <div id="bgEdit" class="bgedit hidden">
+              <img id="bgThumb" alt="">
+              <div class="bgctl">
+                <div class="seg small" id="bgMode" role="group"><button data-m="cover">Fill</button><button data-m="tile">Pattern</button></div>
+                <label class="rng" id="bgZoomRow"><span>Zoom</span><input type="range" id="bgZoom" min="100" max="400" step="5"><em id="bgZoomVal"></em></label>
+                <label class="rng" id="bgTileRow"><span>Pattern size</span><input type="range" id="bgTile" min="40" max="600" step="10"><em id="bgTileVal"></em></label>
+                <label class="rng"><span>Fade (for readable text)</span><input type="range" id="bgFade" min="0" max="90" step="5"><em id="bgFadeVal"></em></label>
+                <div class="bgrow"><small data-th="bgMoveHint">Drag on the preview to move · pinch or Ctrl + scroll to zoom</small><button id="bgRemove">Remove</button></div>
+              </div>
+            </div>
+          </div>
           <div class="pvbody hidden" id="pvBody" data-dynamic></div>
           <div class="pvatt" id="pvAtt"></div>
         </div>

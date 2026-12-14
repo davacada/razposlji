@@ -473,55 +473,134 @@ function renderAttachments() {
 function highlight(filled) {
   return esc(filled).replace(/\{([^{}]+)\}/g, '<mark class="missing">{$1}</mark>');
 }
-// ---------- email preview with picture layout editor ----------
-// Pictures dropped on the preview are kept apart from the text (state.placed) and placed in the
-// gaps between text blocks. They are saved on their own and sent as embedded images.
+// ---------- email preview with background editor ----------
+// Pictures dropped on the preview become the email's background: "card" (behind the text) or
+// "outer" (around the email). The text is never touched. Each background is cropped/zoomed and
+// faded in the app ("baked"), so every email program gets the same, readable result.
 let frameHtml = '';
 const EDITOR_CSS = `
-.rz-slot{height:0;transition:height .12s,margin .12s}
-body.rz-drag .rz-slot{height:12px;margin:3px 0;border:2px dashed #c4a66a;border-radius:6px;background:rgba(196,166,106,.12)}
-body.rz-drag .rz-slot.rz-hot{height:46px;background:rgba(200,124,89,.18);border-color:#c87c59}
-.rz-box{display:inline-block;position:relative;cursor:grab;outline:2px solid transparent;outline-offset:2px;vertical-align:top}
-.rz-box img{display:block;width:100%;height:auto;pointer-events:none}
-.rz-img:hover .rz-box,.rz-sel .rz-box{outline-color:#325a8b}
-.rz-tools{position:absolute;top:6px;left:50%;transform:translateX(-50%);display:none;background:rgba(43,38,34,.9);border-radius:999px;padding:3px;white-space:nowrap;z-index:2}
-.rz-sel .rz-tools{display:flex}
-.rz-tools b{font:600 13px/1 Arial,sans-serif;color:#fff;padding:6px 7px;border-radius:999px;cursor:pointer}
-.rz-tools b:hover{background:#c87c59}
-.rz-handle{position:absolute;right:-8px;bottom:-8px;width:18px;height:18px;background:#fff;border:3px solid #325a8b;border-radius:50%;cursor:nwse-resize;display:none;box-sizing:border-box;z-index:2}
-.rz-img[style*="text-align:right"] .rz-handle{right:auto;left:-8px;cursor:nesw-resize}
-.rz-img:hover .rz-handle,.rz-sel .rz-handle{display:block}
-.rz-pct{position:absolute;left:6px;bottom:6px;font:600 11px Arial,sans-serif;color:#fff;background:#325a8b;border-radius:8px;padding:2px 6px;display:none}
-.rz-sel .rz-pct,.rz-resizing .rz-pct{display:block}`;
-state.placed = []; state.selImg = null; state.pvWidth = 'phone';
+[data-rz]{outline:3px dashed transparent;outline-offset:-3px;transition:outline-color .1s}
+body.rz-drag [data-rz].rz-hot{outline-color:#c87c59}
+[data-rz].rz-pan{cursor:grab}
+[data-rz].rz-pan:active{cursor:grabbing}
+body.rz-drag [data-rz].rz-hot::after{content:attr(data-label)}`;
+const BASE = { card: '#fbf7f1', outer: '#e6d8c5' };
+const DEF = { card: { mode: 'cover', zoom: 1, fx: 0.5, fy: 0.5, fade: 0.65, tile: 220 }, outer: { mode: 'cover', zoom: 1, fx: 0.5, fy: 0.5, fade: 0.15, tile: 220 } };
+state.bg = { card: null, outer: null }; state.bgTab = 'card'; state.pvWidth = 'phone';
 const PIC_RE = /^image\/(png|jpe?g|gif|webp)$/i;
+const imgCache = new Map();
 let layoutTimer;
-function saveLayout() { clearTimeout(layoutTimer); layoutTimer = setTimeout(() => window.api.layoutSet(state.placed), 400); }
-function placedBytes() { return state.placed.reduce((a, p) => a + Math.round((p.dataUrl.length - p.dataUrl.indexOf(',')) * 0.75), 0); }
-
-async function shrinkPicture(blob) {
+function saveLayout() {
+  clearTimeout(layoutTimer);
+  layoutTimer = setTimeout(() => {
+    const keep = {};
+    for (const a of ['card', 'outer']) if (state.bg[a]) { const { baked, color, ...rest } = state.bg[a]; keep[a] = rest; }
+    window.api.layoutSet({ bg: keep });
+  }, 400);
+}
+function loadImg(src) {
+  if (imgCache.has(src)) return imgCache.get(src);
+  const p = new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = src; });
+  imgCache.set(src, p);
+  return p;
+}
+async function fileToDataUrl(blob) {
   const bmp = await createImageBitmap(blob);
-  const scale = Math.min(1, 1400 / bmp.width);
+  const k = Math.min(1, 1800 / Math.max(bmp.width, bmp.height));
   const c = document.createElement('canvas');
-  c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+  c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(bmp, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.9);
+}
+const hex = (r, g, b) => '#' + [r, g, b].map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
+// Crop/zoom around the focal point (cover) or scale (tile), then fade towards the base colour.
+async function bake(area, quick) {
+  const b = state.bg[area];
+  if (!b) return;
+  const im = await loadImg(b.orig);
+  const iw = im.naturalWidth, ih = im.naturalHeight;
+  let sx = 0, sy = 0, sw = iw, sh = ih;
+  if (b.mode === 'cover') {
+    sw = iw / b.zoom; sh = ih / b.zoom;
+    sx = Math.max(0, Math.min(iw - sw, b.fx * iw - sw / 2));
+    sy = Math.max(0, Math.min(ih - sh, b.fy * ih - sh / 2));
+  }
+  const maxW = quick ? 600 : (b.mode === 'tile' ? Math.min(800, b.tile * 2) : 1200);
+  const k = Math.min(1, maxW / sw);
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(sw * k)); c.height = Math.max(1, Math.round(sh * k));
   const g = c.getContext('2d');
-  const png = /png|gif|webp/i.test(blob.type || '');
-  if (!png) { g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); }
-  g.drawImage(bmp, 0, 0, c.width, c.height);
-  return c.toDataURL(png ? 'image/png' : 'image/jpeg', 0.86);
+  g.drawImage(im, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  if (b.fade > 0) { g.globalAlpha = b.fade; g.fillStyle = BASE[area]; g.fillRect(0, 0, c.width, c.height); g.globalAlpha = 1; }
+  const t = document.createElement('canvas'); t.width = 1; t.height = 1;
+  const tg = t.getContext('2d'); tg.drawImage(c, 0, 0, 1, 1);
+  const [r, gg, bl] = tg.getImageData(0, 0, 1, 1).data;
+  b.color = hex(r, gg, bl);
+  b.baked = c.toDataURL('image/jpeg', quick ? 0.7 : 0.84);
 }
-function addPicture(dataUrl, name, slot) {
-  const id = 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-  state.placed.push({ id, name, dataUrl, slot, widthPct: 100, align: 'center' });
-  state.selImg = id;
-  saveLayout(); renderPreview(); renderSummary();
+async function setBackground(area, dataUrl, name) {
+  state.bg[area] = { ...DEF[area], orig: dataUrl, name };
+  state.bgTab = area;
+  await bake(area);
+  saveLayout(); renderBgPanel(); renderPreview(); renderSummary();
 }
-function updatePicture(id, patch) {
-  const p = state.placed.find((x) => x.id === id);
-  if (!p) return;
-  Object.assign(p, patch);
-  saveLayout(); renderPreview();
+async function changeBg(area, patch, quick) {
+  const b = state.bg[area];
+  if (!b) return;
+  Object.assign(b, patch);
+  await bake(area, quick);
+  if (quick) return liveBg(area);
+  saveLayout(); renderBgPanel(); renderPreview();
 }
+function bgForEmail() {
+  const out = {};
+  for (const a of ['card', 'outer']) { const b = state.bg[a]; if (b && b.baked) out[a] = { src: b.baked, mode: b.mode, tile: b.tile, color: b.color }; }
+  return out;
+}
+// Update the background inside the preview without reloading it (while dragging or sliding).
+function liveBg(area) {
+  let d; try { d = $('#pvFrame').contentDocument; } catch { return; }
+  const el = d && d.querySelector(`[data-rz="${area}"]`);
+  const b = state.bg[area];
+  if (!el || !b) return;
+  el.style.backgroundImage = `url('${b.baked}')`;
+  if (b.mode === 'tile') el.style.backgroundSize = `${b.tile}px auto`;
+  el.setAttribute('bgcolor', b.color);
+}
+
+function renderBgPanel() {
+  $$('#bgTabs button').forEach((x) => x.classList.toggle('on', x.dataset.a === state.bgTab));
+  const b = state.bg[state.bgTab];
+  $('#bgEmpty').classList.toggle('hidden', !!b);
+  $('#bgEdit').classList.toggle('hidden', !b);
+  if (!b) return;
+  $('#bgThumb').src = b.baked || b.orig;
+  $$('#bgMode button').forEach((x) => x.classList.toggle('on', x.dataset.m === b.mode));
+  $('#bgZoomRow').classList.toggle('hidden', b.mode !== 'cover');
+  $('#bgTileRow').classList.toggle('hidden', b.mode !== 'tile');
+  $('#bgZoom').value = Math.round(b.zoom * 100); $('#bgZoomVal').textContent = Math.round(b.zoom * 100) + ' %';
+  $('#bgTile').value = b.tile; $('#bgTileVal').textContent = b.tile + ' px';
+  $('#bgFade').value = Math.round(b.fade * 100); $('#bgFadeVal').textContent = Math.round(b.fade * 100) + ' %';
+}
+$$('#bgTabs button').forEach((x) => x.addEventListener('click', () => { state.bgTab = x.dataset.a; renderBgPanel(); }));
+$$('#bgMode button').forEach((x) => x.addEventListener('click', () => changeBg(state.bgTab, { mode: x.dataset.m })));
+const slider = (id, key, f) => {
+  $(id).addEventListener('input', (e) => changeBg(state.bgTab, { [key]: f(+e.target.value) }, true).then(renderBgPanelValues));
+  $(id).addEventListener('change', (e) => changeBg(state.bgTab, { [key]: f(+e.target.value) }));
+};
+function renderBgPanelValues() {
+  const b = state.bg[state.bgTab]; if (!b) return;
+  $('#bgZoomVal').textContent = Math.round(b.zoom * 100) + ' %'; $('#bgTileVal').textContent = b.tile + ' px'; $('#bgFadeVal').textContent = Math.round(b.fade * 100) + ' %';
+}
+slider('#bgZoom', 'zoom', (v) => v / 100);
+slider('#bgTile', 'tile', (v) => v);
+slider('#bgFade', 'fade', (v) => v / 100);
+$('#bgRemove').addEventListener('click', () => { state.bg[state.bgTab] = null; saveLayout(); renderBgPanel(); renderPreview(); renderSummary(); });
+$('#bgPick').addEventListener('click', () => $('#bgFile').click());
+$('#bgFile').addEventListener('change', async (e) => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (f && PIC_RE.test(f.type)) setBackground(state.bgTab, await fileToDataUrl(f), f.name);
+});
 
 function renderEmailFrame(subject, body, row) {
   const L = state.settings ? state.settings.emailLook : { design: true };
@@ -533,11 +612,10 @@ function renderEmailFrame(subject, body, row) {
     footer: Tpl.fill(L.footer || '', row), optOut: L.optOut, buttonWord: L.buttonWord,
     events: eventsForEmail().map((e) => ({ ...e, imageSrc: L.design ? e.imageData : '' })),
     eventsTitle: L.eventsTitle, eventsLink: L.eventsLinkText,
-    placed: state.placed.map((p) => ({ ...p, src: p.dataUrl })),
-    editor: true, editorCss: EDITOR_CSS, selected: state.selImg,
+    bg: bgForEmail(), editor: true, editorCss: EDITOR_CSS,
   });
   $('#pvAtt').textContent = others.length ? '📎 ' + others.map((a) => a.name).join(', ') : '';
-  $('#pvDropHint').classList.toggle('hidden', !L.design);
+  $('#bgPanel').classList.toggle('hidden', !L.design);
   if (html === frameHtml) return;
   frameHtml = html;
   const f = $('#pvFrame');
@@ -549,7 +627,8 @@ function fitFrame() {
   const f = $('#pvFrame'), wrap = $('#pvWrap');
   let d; try { d = f.contentDocument; } catch { return; }
   if (!d || !d.body) return;
-  const h = Math.max(d.body.scrollHeight, d.documentElement.scrollHeight);
+  // Height of the email itself (the document's scrollHeight never shrinks below the frame's height).
+  const h = Math.ceil(d.body.getBoundingClientRect().height) || d.body.scrollHeight;
   f.style.height = h + 'px';
   if (state.pvWidth === 'desktop') {
     const k = wrap.clientWidth / 660;
@@ -575,79 +654,66 @@ function wireEditor(f) {
   new ResizeObserver(fit).observe(d.body);
   d.querySelectorAll('img').forEach((im) => im.addEventListener('load', fit));
   fit();
+  const areaAt = (el) => { const a = el && el.closest && el.closest('[data-rz]'); return a ? a.dataset.rz : 'outer'; };
+  const labels = { card: t('Behind the text'), outer: t('Around the email') };
+  d.querySelectorAll('[data-rz]').forEach((el) => {
+    el.dataset.label = labels[el.dataset.rz];
+    el.classList.toggle('rz-pan', !!(state.bg[el.dataset.rz] && state.bg[el.dataset.rz].mode === 'cover'));
+  });
 
-  const slots = () => [...d.querySelectorAll('.rz-slot')];
-  const nearest = (y) => {
-    let best = null, bd = Infinity;
-    for (const s of slots()) { const r = s.getBoundingClientRect(); const dist = Math.abs(r.top + r.height / 2 - y); if (dist < bd) { bd = dist; best = s; } }
-    return best;
-  };
-  const clearHot = () => { d.body.classList.remove('rz-drag'); slots().forEach((s) => s.classList.remove('rz-hot')); };
+  // drop a picture -> background of the area under the pointer
+  const clear = () => { d.body.classList.remove('rz-drag'); d.querySelectorAll('.rz-hot').forEach((x) => x.classList.remove('rz-hot')); };
   d.addEventListener('dragover', (e) => {
     e.preventDefault();
-    if (!d.body.classList.contains('rz-drag')) { d.body.classList.add('rz-drag'); fit(); }
-    const hot = nearest(e.clientY);
-    slots().forEach((s) => s.classList.toggle('rz-hot', s === hot));
-    e.dataTransfer.dropEffect = e.dataTransfer.types.includes('text/rz-img') ? 'move' : 'copy';
+    d.body.classList.add('rz-drag');
+    const a = areaAt(e.target);
+    d.querySelectorAll('[data-rz]').forEach((x) => x.classList.toggle('rz-hot', x.dataset.rz === a));
+    e.dataTransfer.dropEffect = 'copy';
   });
-  d.addEventListener('dragleave', (e) => { if (!e.relatedTarget) { clearHot(); fit(); } });
+  d.addEventListener('dragleave', (e) => { if (!e.relatedTarget) clear(); });
   d.addEventListener('drop', async (e) => {
     e.preventDefault();
-    const hot = nearest(e.clientY);
-    clearHot();
-    const slot = hot ? Number(hot.dataset.slot) : 0;
-    const moving = e.dataTransfer.getData('text/rz-img');
-    if (moving) return updatePicture(moving, { slot });
+    const area = areaAt(e.target);
+    clear();
     const att = e.dataTransfer.getData('text/rz-attach');
-    if (att !== '') { const a = state.attachments[Number(att)]; if (a && a.dataUrl) addPicture(a.dataUrl, a.name, slot); return; }
-    const files = [...(e.dataTransfer.files || [])];
-    if (!files.length) return;
-    for (const file of files) {
-      if (!PIC_RE.test(file.type)) { alert(t('That file is not a picture.')); continue; }
-      addPicture(await shrinkPicture(file), file.name, slot);
-    }
+    if (att !== '') { const a = state.attachments[Number(att)]; if (a && a.dataUrl) setBackground(area, a.dataUrl, a.name); return; }
+    const file = [...(e.dataTransfer.files || [])][0];
+    if (!file) return;
+    if (!PIC_RE.test(file.type)) { alert(t('That file is not a picture.')); return; }
+    setBackground(area, await fileToDataUrl(file), file.name);
   });
 
-  d.querySelectorAll('.rz-img').forEach((el) => {
-    const id = el.dataset.id;
-    const box = el.querySelector('.rz-box');
-    box.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/rz-img', id); e.dataTransfer.effectAllowed = 'move'; });
-    box.addEventListener('click', (e) => {
-      const act = e.target.dataset && e.target.dataset.act;
-      e.stopPropagation();
-      if (!act) { if (state.selImg !== id) { state.selImg = id; renderPreview(); } return; }
-      if (act === 'del') { state.placed = state.placed.filter((p) => p.id !== id); state.selImg = null; saveLayout(); renderPreview(); renderSummary(); return; }
-      if (['left', 'center', 'right'].includes(act)) return updatePicture(id, { align: act });
-      updatePicture(id, { widthPct: { w33: 33, w50: 50, w100: 100 }[act] });
-    });
-    const handle = el.querySelector('.rz-handle');
-    handle.addEventListener('pointerdown', (e) => {
-      e.preventDefault(); e.stopPropagation();
-      handle.setPointerCapture(e.pointerId);
-      const p = state.placed.find((x) => x.id === id);
-      const startX = e.clientX, startW = box.getBoundingClientRect().width, full = el.getBoundingClientRect().width;
-      const k = p.align === 'center' ? 2 : p.align === 'right' ? -1 : 1;
-      let pct = p.widthPct;
-      el.classList.add('rz-resizing');
-      const move = (ev) => {
-        pct = Math.max(10, Math.min(100, Math.round(((startW + (ev.clientX - startX) * k) / full) * 100 / 5) * 5));
-        box.style.width = pct + '%';
-        el.querySelector('.rz-pct').textContent = pct + ' %';
-      };
-      const up = () => {
-        handle.removeEventListener('pointermove', move); handle.removeEventListener('pointerup', up);
-        el.classList.remove('rz-resizing');
-        state.selImg = id; updatePicture(id, { widthPct: pct });
-      };
-      handle.addEventListener('pointermove', move); handle.addEventListener('pointerup', up);
-    });
+  // drag on a background to move it; pinch / Ctrl + scroll to zoom
+  d.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    const area = areaAt(e.target);
+    if (state.bgTab !== area) { state.bgTab = area; renderBgPanel(); }
+    const b = state.bg[area];
+    if (!b || b.mode !== 'cover') return;
+    const el = d.querySelector(`[data-rz="${area}"]`);
+    const r = el.getBoundingClientRect();
+    const sx = e.clientX, sy = e.clientY, fx0 = b.fx, fy0 = b.fy;
+    let busy = false, last = null;
+    const move = (ev) => {
+      last = { fx: Math.max(0, Math.min(1, fx0 - (ev.clientX - sx) / (r.width * b.zoom))), fy: Math.max(0, Math.min(1, fy0 - (ev.clientY - sy) / (r.height * b.zoom))) };
+      if (busy) return; busy = true;
+      changeBg(area, last, true).then(() => { busy = false; });
+    };
+    const up = () => {
+      d.removeEventListener('pointermove', move); d.removeEventListener('pointerup', up);
+      if (last) changeBg(area, last);
+    };
+    d.addEventListener('pointermove', move); d.addEventListener('pointerup', up);
   });
-  d.addEventListener('click', () => { if (state.selImg) { state.selImg = null; renderPreview(); } });
-  d.addEventListener('keydown', (e) => {
-    if ((e.key === 'Delete' || e.key === 'Backspace') && state.selImg) {
-      state.placed = state.placed.filter((p) => p.id !== state.selImg); state.selImg = null; saveLayout(); renderPreview(); renderSummary();
-    }
-  });
+  d.addEventListener('wheel', (e) => {
+    if (!e.ctrlKey && !e.metaKey) return;
+    const area = areaAt(e.target); const b = state.bg[area];
+    if (!b || b.mode !== 'cover') return;
+    e.preventDefault();
+    const z = Math.max(1, Math.min(4, b.zoom * Math.exp(-e.deltaY / 300)));
+    state.bgTab = area;
+    changeBg(area, { zoom: z }, true).then(() => { renderBgPanel(); clearTimeout(wireEditor.zt); wireEditor.zt = setTimeout(() => changeBg(area, {}), 250); });
+  }, { passive: false });
 }
 
 function renderPreview() {
@@ -705,9 +771,10 @@ function plan() {
   if (sms && sel.length - nSms) warnings.push(t('Contacts without a valid phone number (skipped for SMS): %{n}', { n: sel.length - nSms }));
   const totalMb = state.attachments.reduce((a, f) => a + f.size, 0) / 1048576;
   if (email && totalMb > 10) warnings.push(t('Attachments total %{mb} MB. Many mail servers reject emails over 10–25 MB.', { mb: totalMb.toFixed(1) }));
-  const picMb = (placedBytes() + (email ? state.attachments.reduce((a, f) => a + (f.size || 0), 0) : 0)) / 1048576;
-  if (email && state.placed.length && state.settings.mailMode !== 'smtp' && picMb > 3.2)
-    warnings.push(t('Pictures in the email: %{n} (%{mb} MB). Microsoft 365 accepts up to 4 MB per email.', { n: state.placed.length, mb: picMb.toFixed(1) }));
+  const bgBytes = Object.values(bgForEmail()).reduce((a, b) => a + b.src.length * 0.75, 0);
+  const picMb = (bgBytes + (email ? state.attachments.reduce((a, f) => a + (f.size || 0), 0) : 0)) / 1048576;
+  if (email && state.settings.mailMode !== 'smtp' && picMb > 3.2)
+    warnings.push(t('Pictures in the email: %{n} (%{mb} MB). Microsoft 365 accepts up to 4 MB per email.', { n: Object.keys(bgForEmail()).length + state.attachments.length, mb: picMb.toFixed(1) }));
   const secs = nEmail * state.settings.emailDelayMs / 1000 + nSms * state.settings.smsDelayMs / 1000;
   return { sel, email, sms, nEmail, nSms, smsSeg, problems, warnings, secs };
 }
@@ -741,7 +808,7 @@ function buildJob(rows, columns) {
     rows, columns,
     channels: { email: $('#chEmail').checked, sms: $('#chSms').checked },
     email: { subject: $('#subject').value, body: $('#body').value, attachments: state.attachments.map((a) => a.path), events: eventsForEmail(),
-      placed: state.placed.map(({ id, name, dataUrl, slot, widthPct, align }) => ({ id, name, dataUrl, slot, widthPct, align })) },
+      bg: bgForEmail() },
     smsText: $('#smsText').value,
   };
 }
@@ -851,8 +918,10 @@ $('#btnExport').addEventListener('click', async () => {
   const d = state.settings.draft;
   $('#subject').value = d.subject; $('#body').value = d.body; $('#smsText').value = d.smsText;
   $('#chEmail').checked = d.channels.email; $('#chSms').checked = d.channels.sms;
-  state.placed = (await window.api.layoutGet()) || [];
+  const lay = await window.api.layoutGet();
+  if (lay && lay.bg) for (const a of ['card', 'outer']) if (lay.bg[a] && lay.bg[a].orig) { state.bg[a] = lay.bg[a]; await bake(a); }
   setPvWidth('phone');
+  renderBgPanel();
   setLang(state.settings.lang || 'sl', false);
   syncChannels();
   const cached = await window.api.eventsCached();

@@ -57,8 +57,13 @@ The first time you open the unsigned Mac app: right-click it → **Open** → **
 Every push to `main` builds a Windows installer and a Mac `.dmg` and publishes them at
 `https://github.com/<owner>/<repo>/releases/latest`. That link always gives the newest version.
 
-## Pictures in the email
-Drag pictures from a folder, or image attachments from the attachment list, onto the email preview, and drop them in the gap where they should go. Click a picture to get a toolbar (left, centre, right; ⅓, ½ or full width; remove) and a round handle for resizing it to any width. Drag a picture to move it. Width is set as a share of the email's width, so it fits on phones and computers alike; the **Telefon / Računalnik** switch shows both. The pictures are stored separately (layout.json), so your text is never changed, and they are sent as embedded images. Large photos are scaled down to 1400 px wide when dropped.
+## Email background
+Drag a picture onto the email preview: drop it on the email for a background **behind the text**, or on the edge for a background **around the email**. Then, under *Ozadje*:
+- **Zapolni** (fill) covers the area; set **Povečava** (zoom) and drag on the preview to choose which part shows (pinch or Ctrl + scroll also zooms).
+- **Vzorec** (pattern) repeats the picture; set the pattern size.
+- **Bledenje** (fade) lightens the picture so the text stays readable.
+
+The text is never changed. The background is cropped and faded in the app and sent as an embedded image. Every part gets a matching background colour, so programs that don't show background pictures (some Gmail apps, older Outlook for Windows) still look right; old Outlook gets VML code. Settings are saved in layout.json.
 
 ## Upcoming events
 On the Message page, **Upcoming events** loads the event list from https://www.knjiznica-sentjur.si/ikc/dogodki/ (automatically when the app starts if the list is more than 6 hours old, or with **Update**). Tick the events to include. By default, the next 30 days are ticked and cancelled events are left out. Each event appears in the email with its picture, date and time, venue, price and a link to its page. They go below your text, or wherever you write `{Dogodki}` on its own line.
