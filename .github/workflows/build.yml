@@ -22,8 +22,8 @@ jobs:
             main: npx electron-builder --win nsis --x64 --publish never
             extra: ''
           - os: macos-latest
-            main: npx electron-builder --mac zip --universal --publish never
-            extra: npx electron-builder --mac dmg --universal --publish never
+            main: npx electron-builder --mac dir --universal --publish never
+            extra: ''
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
@@ -41,14 +41,19 @@ jobs:
             grep -vE '^\s+at ' build.log | tail -25 | while IFS= read -r l; do echo "::error::$l"; done
             exit 1
           }
-      - name: Check the Mac app's signature
+      - name: Sign (ad hoc) and package the Mac app
         if: runner.os == 'macOS'
         shell: bash
         run: |
+          set -e
           APP=$(ls -d dist/mac-universal/*.app | head -1)
+          xattr -cr "$APP"
+          codesign --force --deep --sign - "$APP"
           codesign --verify --deep --strict --verbose=2 "$APP" 2>&1 | while IFS= read -r l; do echo "::notice::$l"; done
-          codesign -dv "$APP" 2>&1 | grep -E "Signature|Identifier|Format" | while IFS= read -r l; do echo "::notice::$l"; done
           codesign --verify --deep --strict "$APP"
+          ditto -c -k --keepParent "$APP" dist/Razposlji-mac.zip
+          mkdir -p dmgroot && ditto "$APP" "dmgroot/$(basename "$APP")" && ln -s /Applications dmgroot/Applications
+          for try in 1 2 3; do hdiutil create -volname "Razpošlji" -srcfolder dmgroot -ov -format UDZO dist/Razposlji-mac.dmg && break; sleep 15; done || echo "::warning::dmg could not be made, zip only"
       - name: Build disk image (optional)
         if: matrix.extra != ''
         continue-on-error: true
