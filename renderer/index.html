@@ -16,7 +16,7 @@
     <button data-view="message"><span class="num">2</span>Message</button>
     <button data-view="send"><span class="num">3</span>Review &amp; send</button>
     <div class="sep"></div>
-    <button data-view="settings"><span class="num">⚙</span>Settings</button>
+    <button data-view="settings"><span class="num">⚙</span>Settings<em id="navUpdate"></em></button>
   </nav>
   <svg class="side-art" viewBox="0 0 230 330" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
     <g fill="none" stroke="#f4ece0" stroke-width="2.5" opacity=".9"><circle cx="40" cy="330" r="150"/><circle cx="40" cy="330" r="135"/><circle cx="40" cy="330" r="120"/></g>
@@ -148,6 +148,18 @@
   <section id="view-settings" class="view">
     <header><h1>Settings</h1><p id="secureNote"></p></header>
     <div class="settings">
+      <div class="card" id="updateCard">
+        <h3>Updates</h3>
+        <div class="upd">
+          <div class="updinfo"><span id="updVersion"></span><span id="updStatus"></span></div>
+          <div class="testrow">
+            <button id="btnUpdCheck">↻ Check for updates</button>
+            <button class="primary hidden" id="btnUpdInstall">Download and install</button>
+          </div>
+        </div>
+        <div class="progress hidden" id="updProgress"><div id="updBar"></div><span id="updText"></span></div>
+        <p class="hint" id="updHint"></p>
+      </div>
       <div class="card">
         <h3>Work email</h3>
         <div class="seg" id="mailMode" role="group"><button data-mode="microsoft">Microsoft 365 sign-in</button><button data-mode="smtp">Other mail server (SMTP)</button></div>

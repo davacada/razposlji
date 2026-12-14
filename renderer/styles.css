@@ -264,3 +264,12 @@ tr.off td { color: #b8a993; }
 .msadmin { margin-top: 14px; font-size: 13px; }
 .msadmin summary { cursor: pointer; color: var(--navy); font-weight: 600; margin-bottom: 10px; }
 .common { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+
+/* updates */
+#updateCard { border-left: 6px solid var(--sky); }
+.upd { display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap; }
+.updinfo { display: flex; flex-direction: column; gap: 3px; font-size: 13.5px; }
+.updinfo #updVersion { font-weight: 700; }
+.updinfo .new { color: var(--terra); font-weight: 700; }
+#updProgress { margin: 12px 0 0; height: 24px; }
+#navUpdate { background: var(--mustard) !important; color: #2b2622 !important; }

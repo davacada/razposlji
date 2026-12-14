@@ -31,6 +31,9 @@ jobs:
         with:
           node-version: 22
       - run: npm install
+      - name: Set version from build number
+        shell: bash
+        run: npm version "1.1.${{ github.run_number }}" --no-git-tag-version --allow-same-version
       - run: npm test
       - name: Build
         shell: bash

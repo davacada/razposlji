@@ -147,6 +147,24 @@ const SL = {
   '✓ Signed in. Emails will be sent from %{email}.': '✓ Prijavljeni. E-pošta bo poslana z naslova %{email}.',
   'Sign in with Microsoft 365 first (Settings).': 'Najprej se prijavite z Microsoft 365 (Nastavitve).',
 
+  // updates
+  'Updates': 'Posodobitve',
+  '↻ Check for updates': '↻ Preveri posodobitve',
+  'Download and install': 'Prenesi in namesti',
+  'Version %{v}': 'Različica %{v}',
+  'Checking…': 'Preverjam …',
+  'You have the latest version.': 'Imate najnovejšo različico.',
+  'New version %{v} is available.': 'Na voljo je nova različica %{v}.',
+  'Could not check for updates: %{err}': 'Posodobitev ni bilo mogoče preveriti: %{err}',
+  'Downloading… %{pct}': 'Prenašam … %{pct}',
+  'Download finished.': 'Prenos končan.',
+  'The installer is starting. Razpošlji will close; follow the installer, then open Razpošlji again.': 'Namestitev se zaganja. Razpošlji se bo zaprl; sledite namestitvi in ga nato znova odprite.',
+  'The new version has opened. Quit Razpošlji, drag the new Razpošlji onto Applications and choose Replace, then open it again.': 'Nova različica se je odprla. Zaprite Razpošlji, novo povlecite v mapo Applications (Programi), izberite Zamenjaj in jo znova odprite.',
+  'The download was saved; open it to install.': 'Prenos je shranjen; odprite ga za namestitev.',
+  'Download failed: %{err}': 'Prenos ni uspel: %{err}',
+  'Open the download page': 'Odpri stran za prenos',
+  'Your settings, contacts and sign-in are kept when you update.': 'Nastavitve, kontakti in prijava ostanejo ob posodobitvi ohranjeni.',
+
   // settings
   'Passwords are stored encrypted with your system keychain.': 'Gesla so shranjena šifrirano v sistemski shrambi gesel.',
   'Note: this system has no keychain available, so passwords are stored in plain text in the app settings file.':

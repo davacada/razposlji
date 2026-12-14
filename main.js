@@ -108,7 +108,7 @@ function createWindow() {
 }
 
 function forWindow(s) {
-  return { ...s, encrypted: canEncrypt(), ms: { ...s.ms, refreshToken: undefined, signedIn: !!s.ms.refreshToken } };
+  return { ...s, appVersion: app.getVersion(), platform: process.platform, encrypted: canEncrypt(), ms: { ...s.ms, refreshToken: undefined, signedIn: !!s.ms.refreshToken } };
 }
 ipcMain.handle('settings:load', () => forWindow(loadSettings()));
 ipcMain.handle('settings:save', (_e, incoming) => {
@@ -152,6 +152,66 @@ ipcMain.handle('ms:test', async () => {
     return { ok: true, account };
   } catch (e) { return { ok: false, code: e.code || '', error: e.message }; }
 });
+
+// ---------- app updates (GitHub releases) ----------
+const UPDATE_API = process.env.RZ_UPDATE_API || 'https://api.github.com/repos/davacada/razposlji/releases/latest';
+const vparts = (v) => String(v || '').replace(/^v/, '').split('.').map((n) => parseInt(n, 10) || 0);
+function newer(a, b) { // is a newer than b?
+  const x = vparts(a), y = vparts(b);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); }
+  return false;
+}
+function pickAsset(assets) {
+  const plat = process.env.RZ_PLATFORM || process.platform;
+  const want = plat === 'win32' ? /windows.*\.exe$/i : plat === 'darwin' ? /mac.*\.dmg$/i : null;
+  return want ? assets.find((a) => want.test(a.name)) || null : null;
+}
+ipcMain.handle('update:check', async () => {
+  try {
+    const res = await fetch(UPDATE_API, { headers: { 'User-Agent': 'Razposlji', Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(15000) });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const r = await res.json();
+    const latest = String(r.tag_name || '').replace(/^v/, '');
+    const a = pickAsset(r.assets || []);
+    return {
+      ok: true, current: app.getVersion(), latest, newer: newer(latest, app.getVersion()), page: r.html_url,
+      asset: a ? { name: a.name, url: a.browser_download_url, size: a.size } : null,
+    };
+  } catch (e) {
+    return { ok: false, current: app.getVersion(), error: e.message };
+  }
+});
+ipcMain.handle('update:install', async (_e, asset) => {
+  try {
+    const dest = path.join(app.getPath('temp'), asset.name);
+    const res = await fetch(asset.url, { headers: { 'User-Agent': 'Razposlji' } });
+    if (!res.ok || !res.body) throw new Error('HTTP ' + res.status);
+    const total = Number(res.headers.get('content-length')) || asset.size || 0;
+    const out = fs.createWriteStream(dest);
+    let got = 0, last = 0;
+    for await (const chunk of res.body) {
+      out.write(chunk); got += chunk.length;
+      if (Date.now() - last > 200) { last = Date.now(); win?.webContents.send('update:progress', { got, total }); }
+    }
+    await new Promise((r, j) => out.end((e) => (e ? j(e) : r())));
+    win?.webContents.send('update:progress', { got: total || got, total: total || got });
+    if (process.platform === 'win32') {
+      require('child_process').spawn(dest, [], { detached: true, stdio: 'ignore' }).unref();
+      setTimeout(() => app.quit(), 800);
+      return { ok: true, action: 'installer' };
+    }
+    if (process.platform === 'darwin') {
+      const err = await shell.openPath(dest);
+      if (err) throw new Error(err);
+      return { ok: true, action: 'dmg' };
+    }
+    shell.showItemInFolder(dest);
+    return { ok: true, action: 'folder' };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+});
+ipcMain.handle('update:page', (_e, url) => shell.openExternal(url));
 
 // ---------- IKC events ----------
 const eventsFile = () => path.join(app.getPath('userData'), 'events.json');

@@ -35,6 +35,7 @@ function rerenderAll() {
     ? 'Passwords are stored encrypted with your system keychain.'
     : 'Note: this system has no keychain available, so passwords are stored in plain text in the app settings file.');
   renderMailMode();
+  renderUpdate();
   renderChips();
   renderResultMsg('#msResult', state.msMsg);
   renderEvents();
@@ -292,6 +293,57 @@ function eventsForEmail() {
     imageData: e.imageData || '',
   }));
 }
+
+// ---------- updates ----------
+const upd = { check: null, busy: false, msg: null, progress: null };
+function renderUpdate() {
+  if (!state.settings) return;
+  $('#updVersion').textContent = t('Version %{v}', { v: state.settings.appVersion });
+  const c = upd.check;
+  const st = $('#updStatus');
+  st.className = c && c.newer ? 'new' : '';
+  st.textContent = upd.busy && !upd.progress ? t('Checking…')
+    : !c ? '' : !c.ok ? t('Could not check for updates: %{err}', { err: c.error })
+    : c.newer ? t('New version %{v} is available.', { v: c.latest }) : t('You have the latest version.');
+  const canInstall = c && c.ok && c.newer;
+  $('#btnUpdInstall').classList.toggle('hidden', !canInstall);
+  $('#btnUpdInstall').textContent = c && c.newer && !c.asset ? t('Open the download page') : t('Download and install');
+  $('#btnUpdInstall').disabled = upd.busy; $('#btnUpdCheck').disabled = upd.busy;
+  $('#navUpdate').textContent = canInstall ? '1' : '';
+  const p = upd.progress;
+  $('#updProgress').classList.toggle('hidden', !p);
+  if (p) {
+    const pct = p.total ? Math.round((100 * p.got) / p.total) : 0;
+    $('#updBar').style.width = pct + '%';
+    $('#updText').textContent = p.done ? t('Download finished.') : t('Downloading… %{pct}', { pct: pct + ' %' });
+  }
+  $('#updHint').textContent = upd.msg ? t(upd.msg.key, upd.msg.vars) : t('Your settings, contacts and sign-in are kept when you update.');
+  $('#updHint').className = 'hint' + (upd.msg && upd.msg.err ? ' err' : '');
+}
+async function checkUpdate(quiet) {
+  upd.busy = !quiet; if (!quiet) { upd.msg = null; renderUpdate(); }
+  const r = await window.api.updateCheck();
+  upd.busy = false;
+  if (quiet && !r.ok) return;
+  upd.check = r; renderUpdate();
+}
+$('#btnUpdCheck').addEventListener('click', () => checkUpdate(false));
+$('#btnUpdInstall').addEventListener('click', async () => {
+  const c = upd.check;
+  if (!c.asset) return window.api.updatePage(c.page);
+  upd.busy = true; upd.msg = null; upd.progress = { got: 0, total: c.asset.size }; renderUpdate();
+  const r = await window.api.updateInstall(c.asset);
+  upd.busy = false;
+  if (!r.ok) { upd.progress = null; upd.msg = { key: 'Download failed: %{err}', vars: { err: r.error }, err: true }; }
+  else {
+    upd.progress = { ...upd.progress, done: true };
+    upd.msg = { key: r.action === 'installer' ? 'The installer is starting. Razpošlji will close; follow the installer, then open Razpošlji again.'
+      : r.action === 'dmg' ? 'The new version has opened. Quit Razpošlji, drag the new Razpošlji onto Applications and choose Replace, then open it again.'
+      : 'The download was saved; open it to install.' };
+  }
+  renderUpdate();
+});
+window.api.onUpdateProgress((p) => { if (upd.progress) { upd.progress = { ...upd.progress, ...p }; renderUpdate(); } });
 
 // ---------- contacts ----------
 $('#btnOpen').addEventListener('click', async () => {
@@ -650,4 +702,5 @@ $('#btnExport').addEventListener('click', async () => {
   if (cached && cached.events) { applyEvents(cached, d.events || []); renderEvents(); renderPreview(); }
   if (!cached || Date.now() - new Date(cached.fetchedAt).getTime() > 6 * 3600e3) updateEvents();
   if (!mailReady() && !state.settings.sms.address) show('settings');
+  setTimeout(() => checkUpdate(true), 3000);
 })();
