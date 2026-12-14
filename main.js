@@ -35,11 +35,11 @@ const TX = {
 const tx = () => TX[loadSettings().lang === 'en' ? 'en' : 'sl'];
 
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
-const SECRET_KEYS = [['smtp', 'pass'], ['sms', 'pass'], ['ms', 'refreshToken']];
+const SECRET_KEYS = [['smtp', 'pass'], ['sms', 'pass'], ['sms', 'cloudPass'], ['ms', 'refreshToken']];
 
 const DEFAULTS = {
   smtp: { host: '', port: 587, user: '', pass: '', fromName: '', fromAddress: '', replyTo: '', allowSelfSigned: false },
-  sms: { address: '', user: '', pass: '' },
+  sms: { mode: 'local', address: '', user: '', pass: '', cloudUser: '', cloudPass: '' },
   lang: 'sl',
   mailMode: 'microsoft',
   ms: { clientId: '', tenant: 'organizations', account: null, refreshToken: '' },

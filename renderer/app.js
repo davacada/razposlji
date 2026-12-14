@@ -35,6 +35,7 @@ function rerenderAll() {
     ? 'Passwords are stored encrypted with your system keychain.'
     : 'Note: this system has no keychain available, so passwords are stored in plain text in the app settings file.');
   renderMailMode();
+  renderSmsMode();
   renderUpdate();
   renderChips();
   renderResultMsg('#msResult', state.msMsg);
@@ -64,6 +65,7 @@ const S = {
   smtpHost: ['smtp', 'host'], smtpPort: ['smtp', 'port'], smtpUser: ['smtp', 'user'], smtpPass: ['smtp', 'pass'],
   smtpFromName: ['smtp', 'fromName'], smtpFromAddress: ['smtp', 'fromAddress'], smtpReplyTo: ['smtp', 'replyTo'],
   smsAddress: ['sms', 'address'], smsUser: ['sms', 'user'], smsPass: ['sms', 'pass'],
+  smsCloudUser: ['sms', 'cloudUser'], smsCloudPass: ['sms', 'cloudPass'],
 };
 function fillSettingsForm() {
   const s = state.settings;
@@ -141,8 +143,26 @@ function renderChips() {
   one('#chipMail', c.mail, 'Email: connected', 'Email: problem', 'Email: not tested');
   one('#chipPhone', c.phone, 'Phone: connected', 'Phone: problem', 'Phone: not tested');
 }
+// ---------- phone: same Wi-Fi or through the internet ----------
+function smsReady() { const m = state.settings.sms; return m.mode === 'cloud' ? !!(m.cloudUser && m.cloudPass) : !!m.address; }
+function renderSmsMode() {
+  if (!state.settings) return;
+  const cloud = state.settings.sms.mode === 'cloud';
+  $$('#smsMode button').forEach((b) => b.classList.toggle('on', b.dataset.mode === (cloud ? 'cloud' : 'local')));
+  $$('.smsLocal').forEach((el) => el.classList.toggle('hidden', cloud));
+  $$('.smsCloud').forEach((el) => el.classList.toggle('hidden', !cloud));
+  $('#smsModeHint').textContent = t(cloud
+    ? 'Messages go through the gateway’s relay server (sms-gate.app), so the phone can be on any network.'
+    : 'Messages go straight from this computer to the phone. Nothing passes through other servers.');
+}
+$$('#smsMode button').forEach((b) => b.addEventListener('click', () => {
+  state.settings.sms.mode = b.dataset.mode; state.phoneMsg = null; state.chips.phone = null;
+  renderSmsMode(); renderResultMsg('#phoneResult', null); renderChips(); persist();
+}));
 function phoneMsg(r) {
+  if (r.ok && r.devices) return { ok: true, key: '✓ Connected. Phones on this account: %{n}', vars: { n: r.devices } };
   if (r.ok) return { ok: true, key: '✓ Phone is ready' };
+  if (r.code === 'nodevice') return { ok: false, key: 'The account works, but no phone is connected. Open the app on the phone and tap Online.' };
   if (r.code === 'auth') return { ok: false, key: 'Phone answered but the username/password is wrong.' };
   if (r.code === 'http') return { ok: false, key: 'Phone answered with HTTP %{status}', vars: { status: r.status } };
   return { ok: false, key: 'Could not reach the phone. Is it on the same Wi-Fi and is "Local server" switched on? (%{info})', vars: { info: r.info } };
@@ -159,7 +179,7 @@ $('#btnTestSmtp').addEventListener('click', async () => {
 });
 $('#btnTestPhone').addEventListener('click', async () => {
   const sms = readSettingsForm().sms;
-  if (!sms.address) { state.phoneMsg = { ok: false, key: 'Enter the phone address first.' }; return renderResultMsg('#phoneResult', state.phoneMsg); }
+  if (sms.mode === 'cloud' ? !(sms.cloudUser && sms.cloudPass) : !sms.address) { state.phoneMsg = { ok: false, key: sms.mode === 'cloud' ? 'Enter the username and password first.' : 'Enter the phone address first.' }; return renderResultMsg('#phoneResult', state.phoneMsg); }
   state.phoneMsg = { busy: true, key: 'Contacting phone…' }; renderResultMsg('#phoneResult', state.phoneMsg);
   const r = await window.api.testPhone(sms);
   state.phoneMsg = phoneMsg(r);
@@ -853,7 +873,7 @@ function plan() {
   if (sms) {
     if (!state.cols.phone) problems.push(t('Pick which column holds the phone numbers (Contacts page).'));
     if (!$('#smsText').value.trim()) problems.push(t('The SMS has no text.'));
-    if (!state.settings.sms.address) problems.push(t('Phone is not set up yet (Settings).'));
+    if (!smsReady()) problems.push(t('Phone is not set up yet (Settings).'));
   }
   const missing = Tpl.missingFields([$('#subject').value, $('#body').value, $('#smsText').value].join(' '), [...state.columns, 'Dogodki']);
   if (missing.length && state.columns.length) warnings.push(t('Placeholder %{list} has no matching column and will be sent as written.', { list: missing.map((m) => '{' + m + '}').join(', ') }));
@@ -1022,6 +1042,6 @@ $('#btnExport').addEventListener('click', async () => {
   const cached = await window.api.eventsCached();
   if (cached && cached.events) { applyEvents(cached, d.events || []); renderEvents(); renderPreview(); }
   if (!cached || Date.now() - new Date(cached.fetchedAt).getTime() > 6 * 3600e3) updateEvents();
-  if (!mailReady() && !state.settings.sms.address) show('settings');
+  if (!mailReady() && !smsReady()) show('settings');
   setTimeout(() => checkUpdate(true), 3000);
 })();

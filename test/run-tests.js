@@ -1,6 +1,7 @@
 'use strict';
 process.env.RZ_MS_AUTHORITY = 'http://127.0.0.1:8091';
 process.env.RZ_MS_GRAPH = 'http://127.0.0.1:8092';
+process.env.RZ_SMS_CLOUD = 'http://127.0.0.1:8096/3rdparty/v1';
 // End-to-end test: fake SMTP server + fake Android SMS Gateway, real campaign run.
 const assert = require('assert');
 const http = require('http');
@@ -89,6 +90,23 @@ const { runCampaign, testSmtp, testPhone } = require('../lib/sender');
     ['+38641123456', 'Zivjo Ana, vabljeni!'], ['+38631555666', 'Zivjo Marko, vabljeni!'],
   ]);
   assert.strictEqual(events.at(-1).done, events.at(-1).total);
+
+  // --- SMS through the cloud relay
+  const cloudGot = [];
+  const cloud = http.createServer((req, res) => {
+    if (req.headers.authorization !== 'Basic ' + Buffer.from('CLOUDU:cloudp').toString('base64')) { res.writeHead(401); return res.end(); }
+    if (req.url === '/3rdparty/v1/devices') { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end('[{"id":"d1","name":"IKC phone"}]'); }
+    let b = ''; req.on('data', (x) => (b += x)); req.on('end', () => { cloudGot.push([req.url, JSON.parse(b)]); res.writeHead(202, { 'Content-Type': 'application/json' }); res.end('{"id":"c1"}'); });
+  });
+  await new Promise((r) => cloud.listen(8096, '127.0.0.1', r));
+  const cloudSms = { mode: 'cloud', cloudUser: 'CLOUDU', cloudPass: 'cloudp', address: '' };
+  assert.deepStrictEqual(await testPhone(cloudSms), { ok: true, devices: 1 });
+  assert.strictEqual((await testPhone({ ...cloudSms, cloudPass: 'x' })).code, 'auth');
+  const cr = await runCampaign({ rows: [c.rows[0]], columns: { email: 'E-pošta', phone: 'Telefon', name: 'Ime' }, channels: { email: false, sms: true },
+    email: {}, smsText: 'Živjo {Ime}', settings: { ...settings, sms: cloudSms } }).done;
+  assert.deepStrictEqual(cr.results.map((r) => r.status), ['sent']);
+  assert.deepStrictEqual(cloudGot[0], ['/3rdparty/v1/messages', { textMessage: { text: 'Živjo Ana' }, phoneNumbers: ['+38641123456'] }]);
+  cloud.close();
 
   // --- IKC events page
   const { parse } = require('node-html-parser');

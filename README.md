@@ -32,6 +32,8 @@ After that, each person clicks **Sign in with Microsoft 365** and logs in with t
 4. The phone and the computer must be on the same Wi-Fi. Keep the phone unlocked and charging during big sends.
 5. Click **Test phone**.
 
+**Phone not always on the same Wi-Fi?** Choose **Kjerkoli (prek interneta)** in Settings. In the phone app, switch on **Cloud server**, tap **Online** and confirm **Sign Up**, then copy the username and password from its Cloud server section into Razpošlji. Messages then go through the gateway's relay server (sms-gate.app), and the phone only needs some internet connection: any Wi-Fi or mobile data.
+
 SMS are sent from your own SIM, so they cost whatever your mobile plan charges.
 
 Passwords are stored encrypted with Windows' or macOS' own keychain.

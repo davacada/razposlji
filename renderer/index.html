@@ -241,16 +241,23 @@
 
       <div class="card">
         <h3>Android phone (SMS)</h3>
+        <div class="seg" id="smsMode" role="group"><button data-mode="local">Same Wi-Fi (local)</button><button data-mode="cloud">Anywhere (internet)</button></div>
+        <p class="hint" style="margin:-4px 0 12px" id="smsModeHint"></p>
         <ol class="steps">
           <li data-th="step1">On the phone, install <b>SMS Gateway for Android</b> (free, open source). It is not in Google Play: on the phone, open <b>github.com/capcom6/android-sms-gateway/releases</b>, download the <b>.apk</b> file and install it (allow “install unknown apps”).</li>
-          <li data-th="step2">Open it, switch on <b>Local server</b>, and tap <b>Online</b>.</li>
-          <li data-th="step3">Copy the address, username and password it shows into the fields below.</li>
-          <li data-th="step4">The phone and this computer must be on the same Wi-Fi.</li>
+          <li class="smsLocal" data-th="step2">Open it, switch on <b>Local server</b>, and tap <b>Online</b>.</li>
+          <li class="smsLocal" data-th="step3">Copy the address, username and password it shows into the fields below.</li>
+          <li class="smsLocal" data-th="step4">The phone and this computer must be on the same Wi-Fi.</li>
+          <li class="smsCloud" data-th="cstep2">Open it, switch on <b>Cloud server</b>, tap <b>Online</b> and confirm <b>Sign Up</b> (no email or phone number is needed).</li>
+          <li class="smsCloud" data-th="cstep3">Copy the username and password from the app's <b>Cloud server</b> section into the fields below.</li>
+          <li class="smsCloud" data-th="cstep4">The phone only needs an internet connection: any Wi-Fi or mobile data.</li>
         </ol>
         <div class="grid2">
-          <label>Phone address<input id="smsAddress" placeholder="192.168.1.50:8080"></label>
-          <label>Username<input id="smsUser"></label>
-          <label>Password<input id="smsPass" type="password"></label>
+          <label class="smsLocal">Phone address<input id="smsAddress" placeholder="192.168.1.50:8080"></label>
+          <label class="smsLocal">Username<input id="smsUser"></label>
+          <label class="smsLocal">Password<input id="smsPass" type="password"></label>
+          <label class="smsCloud">Username<input id="smsCloudUser"></label>
+          <label class="smsCloud">Password<input id="smsCloudPass" type="password"></label>
           <label>Default country code<input id="countryCode" placeholder="386"></label>
         </div>
         <div class="testrow"><button id="btnTestPhone">Test phone</button><span id="phoneResult"></span></div>
