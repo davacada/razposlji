@@ -215,7 +215,7 @@ const SL = {
   'password or app password': 'geslo ali geslo za aplikacijo',
   smtpHint: 'Strežnik SMTP in vrata vam pove skrbnik službene e-pošte IKC. Računi Microsoft 365 in Gmail z dvostopenjsko prijavo tukaj potrebujejo <i>geslo za aplikacijo</i>, ne običajnega gesla.',
   'Android phone (SMS)': 'Telefon Android (SMS)',
-  step1: 'Na telefon namestite <b>SMS Gateway for Android</b> (brezplačno, odprtokodno: github.com/capcom6/android-sms-gateway ali Google Play).',
+  step1: 'Na telefon namestite <b>SMS Gateway for Android</b> (brezplačno, odprtokodno). Ni v trgovini Google Play: na telefonu odprite <b>github.com/capcom6/android-sms-gateway/releases</b>, prenesite datoteko <b>.apk</b> in jo namestite (dovolite »nameščanje neznanih aplikacij«).',
   step2: 'Odprite aplikacijo, vklopite <b>Local server</b> in tapnite <b>Online</b>.',
   step3: 'Naslov, uporabniško ime in geslo, ki jih prikaže, prepišite v spodnja polja.',
   step4: 'Telefon in ta računalnik morata biti na istem omrežju Wi-Fi.',

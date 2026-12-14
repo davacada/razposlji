@@ -26,7 +26,7 @@ After that, each person clicks **Sign in with Microsoft 365** and logs in with t
 **Other mail server (SMTP)** is still available for non-Microsoft accounts.
 
 ### Android phone (Settings → Android phone)
-1. On the phone, install **SMS Gateway for Android** (free, open source): https://github.com/capcom6/android-sms-gateway/releases (or from Google Play).
+1. On the phone, install **SMS Gateway for Android** (free, open source). It is **not in Google Play**: open https://github.com/capcom6/android-sms-gateway/releases on the phone, download the latest `.apk` file and install it (allow "install unknown apps" for your browser when Android asks).
 2. Open it, switch on **Local server**, then tap **Online**.
 3. Copy the shown **address** (e.g. `192.168.1.50:8080`), **username** and **password** into the app.
 4. The phone and the computer must be on the same Wi-Fi. Keep the phone unlocked and charging during big sends.
