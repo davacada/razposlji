@@ -24,6 +24,10 @@ jobs:
           - os: macos-15-intel
             main: npx electron-builder --mac dir --universal --publish never
             extra: ''
+          # A second Mac build, so a busy runner type doesn't block the release.
+          - os: macos-latest
+            main: npx electron-builder --mac dir --universal --publish never
+            extra: ''
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
@@ -75,6 +79,7 @@ jobs:
   # Launch the Mac app on an Apple Silicon and an Intel Mac and make sure it stays open.
   smoke-mac:
     needs: build
+    if: always() && needs.build.result != 'failure'
     strategy:
       fail-fast: false
       matrix:
@@ -84,8 +89,9 @@ jobs:
     steps:
       - uses: actions/download-artifact@v5
         with:
-          name: build-macos-15-intel
+          pattern: build-macos-*
           path: art
+          merge-multiple: true
       - name: Launch the app for 20 seconds
         shell: bash
         run: |
@@ -115,13 +121,18 @@ jobs:
   release:
     needs: [build, smoke-mac]
     # A smoke test that GitHub could not start (no free machine) is "cancelled", not failed.
-    if: always() && needs.build.result == 'success' && needs.smoke-mac.result != 'failure' && needs.smoke-mac.result != 'skipped'
+    if: always() && needs.build.result != 'failure' && needs.smoke-mac.result != 'failure' && needs.smoke-mac.result != 'skipped'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v5
         with:
+          pattern: build-*
           path: out
           merge-multiple: true
+      - name: Check both platforms are there
+        run: |
+          ls out
+          ls out/*.exe >/dev/null && ls out/*mac*.zip >/dev/null || { echo "::error::Windows or Mac build missing"; exit 1; }
       - name: Rename for simple links
         run: |
           cd out
