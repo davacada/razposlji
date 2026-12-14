@@ -314,3 +314,14 @@ tr.off td { color: #b8a993; }
 #secSameRow, #secLogoRow { font-size: 12.5px; margin: 2px 0 6px; }
 .bgedit { grid-template-columns: 64px minmax(0, 1fr); }
 .bgedit img { width: 64px; height: 64px; }
+
+/* Message page uses the whole window: editing column + a wide preview */
+#view-message { max-width: none; }
+#view-message .msglayout { grid-template-columns: minmax(360px, 560px) minmax(0, 1fr); gap: 26px; }
+.preview { top: 12px; max-height: calc(100vh - 24px); }
+.pvwrap { display: flex; justify-content: center; }
+.pvwrap .pvframe { flex: none; width: 390px; max-width: 100%; }
+.pvwrap.desktop .pvframe { width: 660px; max-width: none; }
+.pvwrap.desktop.fits { justify-content: center; }
+.pvwrap.desktop:not(.fits) { justify-content: flex-start; }
+@media (max-width: 1100px) { #view-message .msglayout { grid-template-columns: minmax(0, 1fr) minmax(330px, .9fr); } }

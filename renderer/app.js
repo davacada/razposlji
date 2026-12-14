@@ -704,10 +704,13 @@ function fitFrame() {
   const h = Math.ceil(d.body.getBoundingClientRect().height) || d.body.scrollHeight;
   f.style.height = h + 'px';
   if (state.pvWidth === 'desktop') {
-    const k = wrap.clientWidth / 660;
-    f.style.transform = `scale(${k})`;
+    // Real size when the panel is wide enough, otherwise scaled down to fit.
+    const k = Math.min(1, wrap.clientWidth / 660);
+    wrap.classList.toggle('fits', k === 1);
+    f.style.width = (k === 1 ? wrap.clientWidth : 660) + 'px';  // like a real mail window
+    f.style.transform = k < 1 ? `scale(${k})` : '';
     wrap.style.height = Math.ceil(h * k) + 'px';
-  } else { f.style.transform = ''; wrap.style.height = ''; }
+  } else { f.style.transform = ''; f.style.width = ''; wrap.style.height = ''; }
 }
 function setPvWidth(w) {
   state.pvWidth = w;
@@ -1005,7 +1008,7 @@ $('#btnExport').addEventListener('click', async () => {
     if (lay.bg.outer) state.sec.outer.img = lay.bg.outer;
   }
   for (const n of SECTIONS) await bake(n);
-  setPvWidth('phone');
+  setPvWidth($('#pvWrap').clientWidth >= 600 ? 'desktop' : 'phone');
   renderSecPanel();
   setLang(state.settings.lang || 'sl', false);
   syncChannels();
