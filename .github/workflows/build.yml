@@ -60,19 +60,6 @@ jobs:
         shell: bash
         run: |
           for try in 1 2 3; do ${{ matrix.extra }} && break; sleep 15; done
-      - name: Test build with a plain-letters name
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          npx electron-builder --mac dir --universal --publish never -c.productName=Razposlji -c.directories.output=dist2
-          APP=$(ls -d dist2/mac-universal/*.app | head -1)
-          codesign --force --deep --sign - "$APP"
-          ditto -c -k --keepParent "$APP" dist2/ascii.zip
-      - uses: actions/upload-artifact@v4
-        if: runner.os == 'macOS'
-        with:
-          name: test-ascii
-          path: dist2/ascii.zip
       - uses: actions/upload-artifact@v4
         with:
           name: build-${{ matrix.os }}
@@ -95,11 +82,7 @@ jobs:
         with:
           name: build-macos-latest
           path: art
-      - uses: actions/download-artifact@v5
-        with:
-          name: test-ascii
-          path: art2
-      - name: Launch both versions for 20 seconds
+      - name: Launch the app for 20 seconds
         shell: bash
         run: |
           set +e
@@ -123,7 +106,6 @@ jobs:
             fi
           }
           run "$(ls art/*.zip | head -1)" main
-          run art2/ascii.zip ascii
           exit $FAIL
 
   release:

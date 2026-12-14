@@ -8,6 +8,10 @@ const { parse: parseHtml } = require('node-html-parser');
 const { EVENTS_URL, parseEvents } = require('./lib/events');
 const msauth = require('./lib/msauth');
 
+// The app's file name is plain "Razposlji" (a "š" in the Mac app name crashes Electron on Intel Macs),
+// but settings stay in the "Razpošlji" folder used by earlier versions, and the name shown is Razpošlji.
+app.setPath('userData', path.join(app.getPath('appData'), 'Razpošlji'));
+
 let win;
 let current = null; // running campaign controller
 
