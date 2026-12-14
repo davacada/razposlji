@@ -25,8 +25,6 @@ jobs:
             main: npx electron-builder --mac zip --universal --publish never
             extra: npx electron-builder --mac dmg --universal --publish never
     runs-on: ${{ matrix.os }}
-    env:
-      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -43,6 +41,14 @@ jobs:
             grep -vE '^\s+at ' build.log | tail -25 | while IFS= read -r l; do echo "::error::$l"; done
             exit 1
           }
+      - name: Check the Mac app's signature
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          APP=$(ls -d dist/mac-universal/*.app | head -1)
+          codesign --verify --deep --strict --verbose=2 "$APP" 2>&1 | while IFS= read -r l; do echo "::notice::$l"; done
+          codesign -dv "$APP" 2>&1 | grep -E "Signature|Identifier|Format" | while IFS= read -r l; do echo "::notice::$l"; done
+          codesign --verify --deep --strict "$APP"
       - name: Build disk image (optional)
         if: matrix.extra != ''
         continue-on-error: true
@@ -81,5 +87,5 @@ jobs:
           make_latest: true
           body: |
             **Windows:** download `Razposlji-Windows-Setup.exe` and run it. If Windows SmartScreen warns, click *More info → Run anyway*.
-            **Mac:** download `Razposlji-Mac.dmg` (or `Razposlji-Mac.zip`), then move Razpošlji to Applications. The first time, right-click the app → *Open* → *Open*.
+            **Mac:** download `Razposlji-Mac.dmg` (or `Razposlji-Mac.zip`) and drag Razpošlji to Applications. The first time you open it, macOS says it can't check the developer: click *Done*, then open *System Settings → Privacy & Security*, scroll down and click *Open Anyway* next to Razpošlji. After that it opens normally.
           files: out/*

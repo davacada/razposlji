@@ -1,6 +1,6 @@
 {
   "name": "razposlji",
-  "productName": "Razpošlji",
+  "productName": "Razpo\u0161lji",
   "version": "1.0.0",
   "description": "Bulk personalised email (work SMTP) and SMS (via your Android phone) from an Excel/CSV contact list.",
   "main": "main.js",
@@ -24,7 +24,7 @@
   },
   "build": {
     "appId": "si.ikc-sentjur.razposlji",
-    "productName": "Razpošlji",
+    "productName": "Razpo\u0161lji",
     "files": [
       "main.js",
       "preload.js",
@@ -57,7 +57,10 @@
         }
       ],
       "category": "public.app-category.productivity",
-      "icon": "build/icon.png"
+      "icon": "build/icon.png",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false
     }
   }
 }
