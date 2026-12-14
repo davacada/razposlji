@@ -90,7 +90,7 @@ function createWindow() {
   win = new BrowserWindow({
     width: 1180, height: 800, minWidth: 940, minHeight: 640,
     title: 'Razpošlji',
-    icon: path.join(__dirname, 'renderer', 'ikc-logo.png'),
+    icon: path.join(__dirname, 'renderer', 'app-icon.png'),
     backgroundColor: '#f5f4f0',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
