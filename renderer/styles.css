@@ -311,7 +311,7 @@ tr.off td { color: #b8a993; }
 .sw.on { box-shadow: 0 0 0 2px var(--cream), 0 0 0 4px var(--terra); }
 #secColor { width: 34px; height: 26px; padding: 0; border: 1px solid #cdbba2; border-radius: 4px; background: none; }
 #secBody.dim { opacity: .45; pointer-events: none; }
-#secSameRow, #secLogoRow { font-size: 12.5px; margin: 2px 0 6px; }
+#secSameRow, #secLogoRow, #secLogoPanelRow { font-size: 12.5px; margin: 2px 0 6px; }
 .bgedit { grid-template-columns: 64px minmax(0, 1fr); }
 .bgedit img { width: 64px; height: 64px; }
 

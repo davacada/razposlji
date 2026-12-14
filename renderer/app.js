@@ -548,11 +548,14 @@ async function bake(name, quick) {
   s.avg = average(c);
   s.baked = c.toDataURL('image/jpeg', quick ? 0.7 : 0.84);
 }
-// The header is a picture (works in every email program): colour and/or picture, with the IKC logo panel.
+// The header is a picture (works in every email program): colour and/or picture, with the IKC logo
+// drawn straight on it (or, if chosen, on a light panel).
 async function bakeHeader(quick) {
   const s = state.sec.header;
-  if (!s.color && !s.img && s.logo !== false) { s.baked = ''; return; }
-  const W = quick ? 600 : 1200, H = W * 320 / 1200, panel = s.logo !== false ? W * 420 / 1200 : 0;
+  if (!s.color && !s.img && s.logo !== false && !s.logoPanel) { s.baked = ''; return; }
+  const W = quick ? 600 : 1200, H = W * 320 / 1200;
+  const logoOn = s.logo !== false;
+  const panel = logoOn && s.logoPanel ? W * 420 / 1200 : 0;
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   const g = c.getContext('2d');
   g.fillStyle = baseColor('header'); g.fillRect(0, 0, W, H);
@@ -562,11 +565,12 @@ async function bakeHeader(quick) {
     g.drawImage(im, r.x, r.y, r.w, r.h, panel, 0, W - panel, H);
     if (s.img.fade > 0) { g.globalAlpha = s.img.fade; g.fillStyle = baseColor('header'); g.fillRect(panel, 0, W - panel, H); g.globalAlpha = 1; }
   }
-  if (panel) {
-    g.fillStyle = '#fbf7f1'; g.fillRect(0, 0, panel, H);
+  if (logoOn) {
+    if (panel) { g.fillStyle = '#fbf7f1'; g.fillRect(0, 0, panel, H); }
     const logo = await loadImg('ikc-logo.png');
     const lh = H * 230 / 320, lw = logo.naturalWidth * lh / logo.naturalHeight;
-    g.drawImage(logo, (panel - lw) / 2, (H - lh) / 2, lw, lh);
+    const x = panel ? (panel - lw) / 2 : W * 70 / 1200;
+    g.drawImage(logo, x, (H - lh) / 2, lw, lh);
   }
   s.baked = c.toDataURL('image/jpeg', quick ? 0.75 : 0.9);
 }
@@ -623,6 +627,8 @@ function renderSecPanel() {
   $('#secSame').checked = !!same;
   $('#secLogoRow').classList.toggle('hidden', n !== 'header');
   $('#secLogo').checked = s.logo !== false;
+  $('#secLogoPanel').checked = !!s.logoPanel;
+  $('#secLogoPanelRow').classList.toggle('hidden', n !== 'header' || s.logo === false);
   $('#secBody').classList.toggle('dim', same);
   const cur = (s.color || '').toLowerCase();
   $('#secSwatches').innerHTML = SWATCHES.map((c) => `<button class="sw${c === cur ? ' on' : ''}" data-c="${c}" style="background:${c}" title="${c}"></button>`).join('');
@@ -653,6 +659,7 @@ function markSection() {
 const imgPatch = (p) => ({ img: { ...state.sec[state.secTab].img, ...p } });
 $('#secSame').addEventListener('change', (e) => editSection('events', { same: e.target.checked }));
 $('#secLogo').addEventListener('change', (e) => editSection('header', { logo: e.target.checked }));
+$('#secLogoPanel').addEventListener('change', (e) => editSection('header', { logoPanel: e.target.checked }));
 $('#secColor').addEventListener('input', (e) => editSection(state.secTab, { color: e.target.value }, true));
 $('#secColor').addEventListener('change', (e) => editSection(state.secTab, { color: e.target.value }));
 $('#secReset').addEventListener('click', () => {

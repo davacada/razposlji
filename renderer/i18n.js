@@ -155,6 +155,7 @@ const SL = {
   'Header': 'Glava', 'Text': 'Besedilo', 'Events': 'Dogodki', 'Footer': 'Noga', 'Around': 'Okoli',
   'Same as the text': 'Enako kot besedilo',
   'IKC logo in the header': 'Logotip IKC v glavi',
+  'Light panel behind the logo': 'Svetla podlaga za logotip',
   'Colour': 'Barva',
   'Custom colour': 'Barva po meri',
   'Picture': 'Slika',
