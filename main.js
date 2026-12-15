@@ -163,7 +163,7 @@ function newer(a, b) { // is a newer than b?
 }
 function pickAsset(assets) {
   const plat = process.env.RZ_PLATFORM || process.platform;
-  const want = plat === 'win32' ? /windows.*\.exe$/i : plat === 'darwin' ? /mac.*\.dmg$/i : null;
+  const want = plat === 'win32' ? /windows.*\.exe$/i : plat === 'darwin' ? /mac.*\.zip$/i : null;  // Mac: the zip is unpacked and swapped in automatically
   return want ? assets.find((a) => want.test(a.name)) || null : null;
 }
 ipcMain.handle('update:check', async () => {
@@ -201,9 +201,18 @@ ipcMain.handle('update:install', async (_e, asset) => {
       return { ok: true, action: 'installer' };
     }
     if (process.platform === 'darwin') {
-      const err = await shell.openPath(dest);
-      if (err) throw new Error(err);
-      return { ok: true, action: 'dmg' };
+      const mu = require('./lib/mac-update');
+      const bundle = mu.currentBundle();
+      const can = mu.canReplace(bundle);
+      const newApp = mu.unpack(dest, path.join(app.getPath('temp'), 'razposlji-update'));
+      if (!can.ok) {
+        // Can't swap it in place: show the new app in Finder so it can be dragged to Applications.
+        shell.showItemInFolder(newApp);
+        return { ok: true, action: can.reason === 'translocated' ? 'mac-move' : 'mac-manual' };
+      }
+      mu.scheduleSwap({ newApp, bundle, log: path.join(app.getPath('temp'), 'razposlji-update.log') });
+      setTimeout(() => app.quit(), 600);
+      return { ok: true, action: 'mac-restart' };
     }
     shell.showItemInFolder(dest);
     return { ok: true, action: 'folder' };

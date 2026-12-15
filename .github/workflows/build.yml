@@ -117,6 +117,35 @@ jobs:
           }
           run "$(ls art/*.zip | head -1)" main
           exit $FAIL
+      - uses: actions/checkout@v5
+        with:
+          path: src
+      - name: Rehearse an in-place update (old app swapped for the new one)
+        shell: bash
+        run: |
+          set -e
+          ZIP=$(ls "$PWD"/art/*.zip | head -1)
+          mkdir -p "$HOME/UpdTest" && rm -rf "$HOME/UpdTest/Razposlji.app"
+          ditto -x -k "$ZIP" "$HOME/UpdTest"
+          echo old > "$HOME/UpdTest/Razposlji.app/Contents/Resources/OLD_MARKER"
+          sleep 30 & DUMMY=$!
+          node -e "
+            const mu = require('./src/lib/mac-update');
+            const newApp = mu.unpack(process.argv[1], process.env.RUNNER_TEMP + '/upd');
+            const b = process.env.HOME + '/UpdTest/Razposlji.app';
+            console.log('canReplace', JSON.stringify(mu.canReplace(b)));
+            mu.scheduleSwap({ newApp, bundle: b, pid: Number(process.argv[2]), relaunch: false, log: process.env.RUNNER_TEMP + '/swap.log' });
+          " "$ZIP" "$DUMMY"
+          sleep 2; kill $DUMMY || true
+          for i in $(seq 1 40); do grep -q -E "updated|failed" "$RUNNER_TEMP/swap.log" 2>/dev/null && break; sleep 1; done
+          RES=$(cat "$RUNNER_TEMP/swap.log"); echo "::notice::swap result: $RES"
+          [ "$RES" = "updated" ]
+          [ ! -e "$HOME/UpdTest/Razposlji.app/Contents/Resources/OLD_MARKER" ] || { echo "::error::old app still there"; exit 1; }
+          [ ! -e "$HOME/UpdTest/Razposlji.app.previous" ] || { echo "::error::backup left behind"; exit 1; }
+          codesign --verify --deep --strict "$HOME/UpdTest/Razposlji.app"
+          "$HOME/UpdTest/Razposlji.app/Contents/MacOS/Razposlji" > upd-run.log 2>&1 & P=$!
+          sleep 15
+          if kill -0 $P 2>/dev/null; then echo "::notice::$(uname -m): updated app runs"; kill $P; else echo "::error::updated app did not start"; tail -20 upd-run.log; exit 1; fi
 
   release:
     needs: [build, smoke-mac]

@@ -358,7 +358,9 @@ $('#btnUpdInstall').addEventListener('click', async () => {
   else {
     upd.progress = { ...upd.progress, done: true };
     upd.msg = { key: r.action === 'installer' ? 'The installer is starting. Razpošlji will close; follow the installer, then open Razpošlji again.'
-      : r.action === 'dmg' ? 'The new version has opened. Quit Razpošlji, drag the new Razpošlji onto Applications and choose Replace, then open it again.'
+      : r.action === 'mac-restart' ? 'Installing the update. Razpošlji closes and opens again by itself in a few seconds.'
+      : r.action === 'mac-move' ? 'Razpošlji is running from Downloads or a disk image, so it can’t update itself. In the Finder window that opened, drag the new Razpošlji into Applications (choose Replace), then always open it from Applications.'
+      : r.action === 'mac-manual' ? 'Razpošlji can’t replace itself here (no permission). In the Finder window that opened, drag the new Razpošlji into Applications and choose Replace.'
       : 'The download was saved; open it to install.' };
   }
   renderUpdate();
