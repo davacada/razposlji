@@ -24,10 +24,6 @@ jobs:
           - os: macos-15-intel
             main: npx electron-builder --mac dir --universal --publish never
             extra: ''
-          # A second Mac build, so a busy runner type doesn't block the release.
-          - os: macos-latest
-            main: npx electron-builder --mac dir --universal --publish never
-            extra: ''
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
@@ -83,7 +79,85 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, macos-15-intel]
+        os: [macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      # Each Mac build lands in its own folder (two copies of one file name must not overwrite each other).
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: build-macos-*
+          path: art-all
+      - name: Pick one Mac build
+        shell: bash
+        run: |
+          mkdir -p art
+          SRC=$(ls -d art-all/build-macos-15-intel art-all/build-macos-latest 2>/dev/null | head -1)
+          echo "::notice::using $SRC"
+          cp "$SRC"/*.zip art/
+      - name: Launch the app for 20 seconds
+        shell: bash
+        run: |
+          set +e
+          FAIL=0
+          run() {
+            local ZIP="$1" TAG="$2"
+            rm -rf "app-$TAG"; ditto -x -k "$ZIP" "app-$TAG"
+            local APP=$(ls -d app-$TAG/*.app | head -1)
+            local EXE=$(ls "$APP/Contents/MacOS/" | head -1)
+            ELECTRON_ENABLE_LOGGING=1 ELECTRON_ENABLE_STACK_DUMPING=1 "$APP/Contents/MacOS/$EXE" > "run-$TAG.log" 2>&1 &
+            local PID=$!
+            sleep 20
+            if kill -0 $PID 2>/dev/null; then
+              echo "::notice::[$TAG] $(uname -m) $(sw_vers -productVersion): RUNNING after 20 s"
+              kill $PID
+            else
+              wait $PID; local CODE=$?
+              echo "::error::[$TAG] $(uname -m) $(sw_vers -productVersion): EXITED with code $CODE"
+              grep -v '^\s*$' "run-$TAG.log" | tail -25 | while IFS= read -r l; do echo "::error::[$TAG] $l"; done
+              FAIL=1
+            fi
+          }
+          run "$(ls art/*.zip | head -1)" main
+          exit $FAIL
+      - uses: actions/checkout@v5
+        with:
+          path: src
+      - name: Rehearse an in-place update (old app swapped for the new one)
+        shell: bash
+        run: |
+          set -e
+          ZIP=$(ls "$PWD"/art/*.zip | head -1)
+          mkdir -p "$HOME/UpdTest" && rm -rf "$HOME/UpdTest/Razposlji.app"
+          ditto -x -k "$ZIP" "$HOME/UpdTest"
+          echo old > "$HOME/UpdTest/Razposlji.app/Contents/Resources/OLD_MARKER"
+          sleep 30 & DUMMY=$!
+          node -e "
+            const mu = require('./src/lib/mac-update');
+            const newApp = mu.unpack(process.argv[1], process.env.RUNNER_TEMP + '/upd');
+            const b = process.env.HOME + '/UpdTest/Razposlji.app';
+            console.log('canReplace', JSON.stringify(mu.canReplace(b)));
+            mu.scheduleSwap({ newApp, bundle: b, pid: Number(process.argv[2]), relaunch: false, log: process.env.RUNNER_TEMP + '/swap.log' });
+          " "$ZIP" "$DUMMY"
+          sleep 2; kill $DUMMY || true
+          for i in $(seq 1 40); do grep -q -E "updated|failed" "$RUNNER_TEMP/swap.log" 2>/dev/null && break; sleep 1; done
+          RES=$(cat "$RUNNER_TEMP/swap.log"); echo "::notice::swap result: $RES"
+          [ "$RES" = "updated" ]
+          [ ! -e "$HOME/UpdTest/Razposlji.app/Contents/Resources/OLD_MARKER" ] || { echo "::error::old app still there"; exit 1; }
+          [ ! -e "$HOME/UpdTest/Razposlji.app.previous" ] || { echo "::error::backup left behind"; exit 1; }
+          codesign --verify --deep --strict "$HOME/UpdTest/Razposlji.app"
+          "$HOME/UpdTest/Razposlji.app/Contents/MacOS/Razposlji" > upd-run.log 2>&1 & P=$!
+          sleep 15
+          if kill -0 $P 2>/dev/null; then echo "::notice::$(uname -m): updated app runs"; kill $P; else echo "::error::updated app did not start"; tail -20 upd-run.log; exit 1; fi
+
+  # Same checks on Apple Silicon. The release does not wait for it (those machines are often busy).
+  smoke-mac-arm:
+    needs: build
+    if: always() && needs.build.result != 'failure'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -157,7 +231,7 @@ jobs:
   release:
     needs: [build, smoke-mac]
     # A smoke test that GitHub could not start (no free machine) is "cancelled", not failed.
-    if: always() && needs.build.result != 'failure' && needs.smoke-mac.result != 'failure' && needs.smoke-mac.result != 'skipped'
+    if: always() && needs.build.result == 'success' && needs.smoke-mac.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v5
