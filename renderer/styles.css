@@ -325,3 +325,11 @@ tr.off td { color: #b8a993; }
 .pvwrap.desktop.fits { justify-content: center; }
 .pvwrap.desktop:not(.fits) { justify-content: flex-start; }
 @media (max-width: 1100px) { #view-message .msglayout { grid-template-columns: minmax(0, 1fr) minmax(330px, .9fr); } }
+
+/* recipients added by hand */
+.extra summary { cursor: pointer; display: flex; gap: 10px; align-items: baseline; }
+.extra[open] summary { margin-bottom: 8px; }
+.extra textarea { width: 100%; margin: 6px 0 8px; font-family: inherit; }
+.manual { background: var(--accent-2); color: #8a4a2c; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 8px; }
+.rmx { border: 0; background: none; padding: 0 4px; color: var(--muted); cursor: pointer; }
+.hint.err { color: var(--bad); }

@@ -53,6 +53,12 @@
       </div>
       <div class="stats" id="contactStats"></div>
     </div>
+    <details class="card extra" id="extraCard">
+      <summary><b>Additional recipients</b> <span class="muted" data-th="extraSum">people who are not in the spreadsheet</span></summary>
+      <p class="hint" data-th="extraHint">One person per line: name, email and/or phone number, separated by commas. For example <code>Ana Novak, ana@primer.si, 041 123 456</code> or just <code>041 123 456</code>. They are kept for next time; remove one with ✕ in the list.</p>
+      <textarea id="extraText" rows="4" placeholder="Ana Novak, ana@primer.si, 041 123 456"></textarea>
+      <div class="testrow"><button id="btnAddExtra">Add to the list</button><span class="hint" id="extraMsg"></span></div>
+    </details>
     <div id="tableWrap" class="tablewrap hidden"><table id="contactTable" data-dynamic></table></div>
     <div id="emptyContacts" class="empty">
       <div class="emptyart">▦</div>

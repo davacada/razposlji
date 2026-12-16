@@ -372,20 +372,81 @@ $('#btnOpen').addEventListener('click', async () => {
   const r = await window.api.openContacts();
   if (!r) return;
   if (r.error) return alert(t('Could not read that file:\n%{err}', { err: r.error }));
-  state.file = r.file; state.columns = r.columns; state.rows = r.rows;
-  state.include = r.rows.map(() => true);
+  state.file = r.file; state.fileColumns = r.columns; state.fileRows = r.rows;
   state.sentOnce = false;
   state.cols.email = r.guess.email; state.cols.phone = r.guess.phone;
   state.cols.name = r.columns.find((c) => /^(ime|name|ime in priimek|full ?name|naziv)$/i.test(c)) || r.columns[0] || '';
   state.pv = 0;
+  rebuildRows(true);
   if (!$('#chEmail').checked && !$('#chSms').checked) {
     $('#chEmail').checked = !!state.cols.email; $('#chSms').checked = !state.cols.email && !!state.cols.phone;
   }
-  renderFileName(); renderMapping(); renderContacts(); renderPlaceholders(); syncChannels();
+  renderFileName(); syncChannels();
 });
+
+// ---------- recipients added by hand (with or without a spreadsheet) ----------
+state.fileColumns = []; state.fileRows = []; state.extra = [];
+// One person per line: name, email and/or phone, in any order, separated by commas, semicolons or tabs.
+function parseManual(text) {
+  const ok = [], bad = [];
+  for (const raw of String(text || '').split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    const parts = line.split(/\s*[,;\t]\s*/).map((x) => x.trim()).filter(Boolean);
+    let email = '', phone = '';
+    const rest = [];
+    for (const part of parts) {
+      if (!email && Valid.isEmail(part)) email = part;
+      else if (!phone && /\d{6,}/.test(part.replace(/[\s\-()./]/g, '')) && Valid.normalizePhone(part, cc()).ok) phone = part;
+      else rest.push(part);
+    }
+    if (!email && !phone) bad.push(line); else ok.push({ name: rest.join(' '), email, phone });
+  }
+  return { ok, bad };
+}
+// The list = spreadsheet rows + people added by hand, in the spreadsheet's columns
+// (columns are added when the spreadsheet has none for name, email or phone).
+function rebuildRows(fresh) {
+  const prevInclude = new Map(state.rows.map((r, i) => [r.__key, state.include[i]]));
+  const cols = [...state.fileColumns];
+  if (state.extra.length) {
+    const need = (key, def) => { if (!state.cols[key] || !cols.includes(state.cols[key])) { if (!cols.includes(def)) cols.push(def); state.cols[key] = def; } };
+    if (state.extra.some((x) => x.name)) need('name', 'Ime');
+    if (state.extra.some((x) => x.email)) need('email', 'E-pošta');
+    if (state.extra.some((x) => x.phone)) need('phone', 'Telefon');
+  }
+  state.columns = cols;
+  const fileRows = state.fileRows.map((r, i) => ({ ...r, __row: i + 2, __key: 'f' + i }));
+  const extraRows = state.extra.map((x, i) => {
+    const r = {};
+    for (const c of cols) r[c] = '';
+    if (state.cols.name) r[state.cols.name] = x.name;
+    if (state.cols.email) r[state.cols.email] = x.email;
+    if (state.cols.phone) r[state.cols.phone] = x.phone;
+    return { ...r, __row: '+' + (i + 1), __key: 'x' + x.id, __extra: x.id };
+  });
+  state.rows = [...fileRows, ...extraRows];
+  state.include = state.rows.map((r) => (fresh && r.__key.startsWith('f') ? true : prevInclude.has(r.__key) ? prevInclude.get(r.__key) : true));
+  renderMapping(); renderContacts(); renderPlaceholders(); renderPreview(); renderSummary();
+}
+function saveExtra() { state.settings.extraRecipients = state.extra; persist(); }
+$('#btnAddExtra').addEventListener('click', () => {
+  const { ok, bad } = parseManual($('#extraText').value);
+  for (const x of ok) state.extra.push({ ...x, id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6) });
+  $('#extraText').value = bad.join('\n');
+  $('#extraMsg').textContent = (ok.length ? t('Added: %{n}', { n: ok.length }) : '') +
+    (bad.length ? ' ' + t('Not added (no valid email or phone number), fix and add again: %{n}', { n: bad.length }) : '');
+  $('#extraMsg').className = 'hint' + (bad.length ? ' err' : '');
+  if (ok.length) {
+    if (!$('#chEmail').checked && !$('#chSms').checked) { $('#chEmail').checked = ok.some((x) => x.email); $('#chSms').checked = !ok.some((x) => x.email); syncChannels(); }
+    rebuildRows(); saveExtra();
+  }
+});
+function removeExtra(id) { state.extra = state.extra.filter((x) => x.id !== id); rebuildRows(); saveExtra(); }
+
 function renderFileName() {
   $('#fileName').textContent = state.file
-    ? t('%{file} — %{n} rows', { file: state.file.split(/[\\/]/).pop(), n: state.rows.length })
+    ? t('%{file} — %{n} rows', { file: state.file.split(/[\\/]/).pop(), n: state.fileRows.length })
     : t('No file loaded');
 }
 
@@ -418,10 +479,12 @@ function renderContacts() {
       if (c === state.cols.phone && r[c] && !Valid.normalizePhone(r[c], cc()).ok) bad = true;
       return `<td class="${bad ? 'badcell' : ''}">${esc(r[c])}</td>`;
     }).join('');
-    return `<tr class="${state.include[i] ? '' : 'off'}"><td><input type="checkbox" data-i="${i}" ${state.include[i] ? 'checked' : ''}></td><td>${i + 2}</td>${cells}</tr>`;
+    const no = r.__extra ? `<span class="manual" title="${esc(t('Added by hand'))}">${esc(t('added'))}</span> <button class="rmx" data-x="${esc(r.__extra)}" title="${esc(t('Remove'))}">✕</button>` : esc(r.__row || i + 2);
+    return `<tr class="${state.include[i] ? '' : 'off'}${r.__extra ? ' xrow' : ''}"><td><input type="checkbox" data-i="${i}" ${state.include[i] ? 'checked' : ''}></td><td>${no}</td>${cells}</tr>`;
   }).join('');
   $('#contactTable').innerHTML = head + '<tbody>' + body + '</tbody>';
   $('#chkAll').addEventListener('change', (e) => { state.include = state.include.map(() => e.target.checked); renderContacts(); });
+  $$('#contactTable .rmx').forEach((b) => b.addEventListener('click', () => removeExtra(b.dataset.x)));
   $$('#contactTable tbody input').forEach((cb) => cb.addEventListener('change', (e) => {
     state.include[+e.target.dataset.i] = e.target.checked; e.target.closest('tr').classList.toggle('off', !e.target.checked); renderStats();
   }));
@@ -942,7 +1005,7 @@ function renderProgressText() {
   if (pr.kind === 'busy') s = t(pr.key);
   else if (pr.kind === 'count') s = `${pr.done} / ${pr.total}`;
   else {
-    s = t(pr.cancelled ? 'Stopped. ' : pr.isTest ? 'Test done. ' : 'Done. ') +
+    s = (pr.at ? pr.at + ' · ' : '') + t(pr.cancelled ? 'Stopped. ' : pr.isTest ? 'Test done. ' : 'Done. ') +
       t('%{sent} sent, %{failed} failed, %{skipped} skipped', pr.counts) + (pr.isTest ? t(' — check your inbox and phone.') : '');
     if (pr.saved) s += t(' · report saved');
   }
@@ -984,7 +1047,7 @@ async function run(job, isTest) {
   const r = out.results;
   const c = (s) => r.filter((x) => x.status === s).length;
   $('#progressBar').style.width = '100%';
-  state.progress = { kind: 'end', isTest, cancelled: out.cancelled, counts: { sent: c('sent') + c('test'), failed: c('failed'), skipped: c('skipped') } };
+  state.progress = { kind: 'end', at: new Date().toLocaleTimeString('sl-SI'), isTest, cancelled: out.cancelled, counts: { sent: c('sent') + c('test'), failed: c('failed'), skipped: c('skipped') } };
   renderProgressText();
   if (!isTest) $('#btnExport').classList.remove('hidden');
   renderSummary();
@@ -1056,6 +1119,8 @@ $('#btnExport').addEventListener('click', async () => {
   const d = state.settings.draft;
   $('#subject').value = d.subject; $('#body').value = d.body; $('#smsText').value = d.smsText;
   $('#chEmail').checked = d.channels.email; $('#chSms').checked = d.channels.sms;
+  state.extra = Array.isArray(state.settings.extraRecipients) ? state.settings.extraRecipients : [];
+  if (state.extra.length) rebuildRows();
   const lay = await window.api.layoutGet();
   if (lay && lay.sections) for (const n of SECTIONS) { if (lay.sections[n]) state.sec[n] = lay.sections[n]; }
   else if (lay && lay.bg) { // earlier version: one background behind the text and one around the email

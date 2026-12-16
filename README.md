@@ -59,6 +59,9 @@ The first time you open the unsigned Mac app: right-click it → **Open** → **
 Every push to `main` builds a Windows installer and a Mac `.dmg` and publishes them at
 `https://github.com/<owner>/<repo>/releases/latest`. That link always gives the newest version.
 
+## Recipients outside the spreadsheet
+On the Kontakti page, open **Dodatni prejemniki** and type or paste one person per line: name, email and/or phone, separated by commas (e.g. `Ana Novak, ana@primer.si, 041 123 456` or just `041 123 456`). They are added to the list (marked *ročno*), work with or without a spreadsheet, and are remembered for next time. Remove one with ✕.
+
 ## Email design by sections
 Under the preview, **Oblikovanje** lets you design each part of the email separately: **Glava** (header), **Besedilo** (title and text), **Dogodki** (events), **Noga** (footer) and **Okoli** (around the email). Click a part in the preview to select it, or drop a picture straight onto it.
 
