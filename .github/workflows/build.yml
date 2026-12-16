@@ -92,9 +92,11 @@ jobs:
         shell: bash
         run: |
           mkdir -p art
-          SRC=""; for d in art-all/build-macos-15-intel art-all/build-macos-latest; do if [ -d "$d" ]; then SRC="$d"; break; fi; done
-          echo "::notice::using $SRC"
-          cp "$SRC"/*.zip art/
+          # One downloaded artifact lands directly in art-all, several land in sub-folders.
+          ZIP=$(find art-all -name '*mac*.zip' -print | sort | head -n 1 || true)
+          [ -n "$ZIP" ] || { echo "::error::no Mac zip found"; find art-all; exit 1; }
+          echo "::notice::using $ZIP"
+          cp "$ZIP" art/
       - name: Launch the app for 20 seconds
         shell: bash
         run: |
@@ -170,9 +172,11 @@ jobs:
         shell: bash
         run: |
           mkdir -p art
-          SRC=""; for d in art-all/build-macos-15-intel art-all/build-macos-latest; do if [ -d "$d" ]; then SRC="$d"; break; fi; done
-          echo "::notice::using $SRC"
-          cp "$SRC"/*.zip art/
+          # One downloaded artifact lands directly in art-all, several land in sub-folders.
+          ZIP=$(find art-all -name '*mac*.zip' -print | sort | head -n 1 || true)
+          [ -n "$ZIP" ] || { echo "::error::no Mac zip found"; find art-all; exit 1; }
+          echo "::notice::using $ZIP"
+          cp "$ZIP" art/
       - name: Launch the app for 20 seconds
         shell: bash
         run: |
@@ -241,10 +245,10 @@ jobs:
       - name: Collect one Windows and one Mac build
         run: |
           mkdir -p out
-          cp all/build-windows-latest/*.exe out/
-          MAC=""; for d in all/build-macos-15-intel all/build-macos-latest; do if [ -d "$d" ]; then MAC="$d"; break; fi; done
-          echo "::notice::Mac files from $MAC"
-          cp "$MAC"/* out/
+          EXE=$(find all -name '*.exe' | head -n 1); ZIP=$(find all -name '*mac*.zip' | sort | head -n 1); DMG=$(find all -name '*mac*.dmg' | sort | head -n 1)
+          [ -n "$EXE" ] && [ -n "$ZIP" ] || { echo "::error::missing build"; find all; exit 1; }
+          cp "$EXE" "$ZIP" out/
+          [ -n "$DMG" ] && cp "$DMG" out/ || true
       - name: Check both platforms are there
         run: |
           ls out
