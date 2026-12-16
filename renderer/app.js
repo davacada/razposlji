@@ -911,7 +911,7 @@ function renderSummary() {
   $('#warnList').innerHTML = p.problems.map((x) => `<div class="bad">✕ ${esc(x)}</div>`).join('') + p.warnings.map((x) => `<div class="warn">⚠ ${esc(x)}</div>`).join('');
   const n = p.nEmail + p.nSms;
   $('#btnSend').disabled = !!p.problems.length || !n || state.running;
-  $('#btnTest').disabled = !!p.problems.length || state.running;
+  renderTestButton();
   $('#btnSend').textContent = n ? t('Send') + ' ' + whatText(p) : t('Send');
 }
 
@@ -997,13 +997,39 @@ window.api.onProgress((ev) => {
   $('#logTable tbody').prepend(logRow(ev));
 });
 
-$('#btnTest').addEventListener('click', async () => {
-  const p = plan();
+// The test only needs what it sends: each ticked channel that is set up and has text,
+// plus your own address/number. No contact list is needed (contact 1 is used if there is one).
+function testPlan() {
   const me = $('#testEmail').value.trim(), myPhone = $('#testPhone').value.trim();
-  if (p.email && !Valid.isEmail(me)) return alert(t('Enter your own email address for the test.'));
-  if (p.sms && !Valid.normalizePhone(myPhone, cc()).ok) return alert(t('Enter your own phone number for the test.'));
-  const row = { ...p.sel[0], __email: me, __phone: myPhone };
+  const why = [];
+  let email = $('#chEmail').checked, sms = $('#chSms').checked;
+  if (email) {
+    if (!mailReady()) { email = false; why.push(t(state.settings.mailMode === 'smtp' ? 'Email is not set up yet, so the test sends SMS only.' : 'You are not signed in to Microsoft 365 yet, so the test sends SMS only.')); }
+    else if (!$('#subject').value.trim() || !$('#body').value.trim()) { email = false; why.push(t('The email has no subject or text yet.')); }
+    else if (!Valid.isEmail(me)) { email = false; why.push(t('Enter your own email under “My email” to test the email.')); }
+  }
+  if (sms) {
+    if (!smsReady()) { sms = false; why.push(t('Phone is not set up yet (Settings).')); }
+    else if (!$('#smsText').value.trim()) { sms = false; why.push(t('The SMS has no text yet.')); }
+    else if (!Valid.normalizePhone(myPhone, cc()).ok) { sms = false; why.push(t('Enter your own number under “My phone” to test the SMS.')); }
+  }
+  if (!$('#chEmail').checked && !$('#chSms').checked) why.push(t('Choose Email, SMS or both on the Message page.'));
+  return { email, sms, me, myPhone, why };
+}
+function renderTestButton() {
+  const tp = testPlan();
+  const what = [tp.email && t('Email'), tp.sms && 'SMS'].filter(Boolean).join(' + ');
+  $('#btnTest').disabled = state.running || !(tp.email || tp.sms);
+  $('#btnTest').textContent = what ? t('Send test: %{what}', { what }) : t('Send test');
+  $('#testWhy').textContent = tp.why.join(' ');
+}
+['#testEmail', '#testPhone'].forEach((id) => $(id).addEventListener('input', () => { renderTestButton(); scheduleSave(); }));
+$('#btnTest').addEventListener('click', async () => {
+  const tp = testPlan();
+  if (!tp.email && !tp.sms) return;
+  const row = { ...(selectedRows()[0] || {}), __email: tp.me, __phone: tp.myPhone };
   const job = buildJob([row], { email: '__email', phone: '__phone', name: state.cols.name });
+  job.channels = { email: tp.email, sms: tp.sms };
   job.email.subject = '[TEST] ' + job.email.subject;
   await run(job, true);
 });
