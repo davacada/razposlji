@@ -92,7 +92,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p art
-          SRC=$(ls -d art-all/build-macos-15-intel art-all/build-macos-latest 2>/dev/null | head -1)
+          SRC=""; for d in art-all/build-macos-15-intel art-all/build-macos-latest; do if [ -d "$d" ]; then SRC="$d"; break; fi; done
           echo "::notice::using $SRC"
           cp "$SRC"/*.zip art/
       - name: Launch the app for 20 seconds
@@ -170,7 +170,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p art
-          SRC=$(ls -d art-all/build-macos-15-intel art-all/build-macos-latest 2>/dev/null | head -1)
+          SRC=""; for d in art-all/build-macos-15-intel art-all/build-macos-latest; do if [ -d "$d" ]; then SRC="$d"; break; fi; done
           echo "::notice::using $SRC"
           cp "$SRC"/*.zip art/
       - name: Launch the app for 20 seconds
@@ -242,7 +242,7 @@ jobs:
         run: |
           mkdir -p out
           cp all/build-windows-latest/*.exe out/
-          MAC=$(ls -d all/build-macos-15-intel all/build-macos-latest 2>/dev/null | head -1)
+          MAC=""; for d in all/build-macos-15-intel all/build-macos-latest; do if [ -d "$d" ]; then MAC="$d"; break; fi; done
           echo "::notice::Mac files from $MAC"
           cp "$MAC"/* out/
       - name: Check both platforms are there
